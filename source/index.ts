@@ -75,6 +75,7 @@ export * from "./text.js";
 export * from "./tilemap/move_box.js";
 export * from "./tilemap/tile_map.js";
 export * from "./tilemap/tile_set.js";
+export * from "./tilemap/tiled.js";
 export * from "./tween.js";
 export * from "./bullet.js";
 export * from "./collision-detection/pixel_mask.js";
