@@ -288,6 +288,192 @@ describe("other boxes", () => {
     });
 });
 
+describe("slopes", () => {
+    // a floor at 96 that goes up to 64, from x 64 to 96
+    const steep = asciiMap(["........", "........", "../#####", "########"]);
+    // the same from x 64 to 128
+    const gentle = asciiMap(["........", "........", "..ab####", "########"]);
+
+    test.each<
+        [
+            string,
+            TileMap,
+            [number, number],
+            [number, number],
+            Partial<MoveBoxResult>,
+        ]
+    >([
+        [
+            "lands on a slope",
+            steep,
+            [80, 50],
+            [0, 20],
+            { x: 80, y: 58, ground: "slope" },
+        ],
+        [
+            "doesn't fall through a slope in one big step",
+            steep,
+            [80, 0],
+            [0, 500],
+            { y: 58, ground: "slope" },
+        ],
+        [
+            "lands where two slopes join",
+            gentle,
+            [96, 50],
+            [0, 20],
+            { y: 58, ground: "slope" },
+        ],
+        [
+            "stops at the tall side of a slope",
+            asciiMap(["........", "........", "..../...", "########"]),
+            [200, 74],
+            [-60, 0],
+            { x: 170, left: true },
+        ],
+        [
+            "stops at the half as tall side of a gentle slope",
+            asciiMap(["........", "........", "...b####", "########"]),
+            [50, 74],
+            [40, 0],
+            { x: 86, right: true },
+        ],
+        [
+            "hits its head on the bottom of a slope",
+            asciiMap(["....", "./..", "....", "...."]),
+            [48, 100],
+            [0, -30],
+            { y: 86, top: true },
+        ],
+        [
+            "stops at a wall that stands on the end of a slope",
+            asciiMap([".....#..", ".....#..", "../#####", "########"]),
+            [100, 42],
+            [100, 0],
+            { x: 150, right: true },
+        ],
+    ])("%s", (_name, map, from, by, expected) => {
+        expect(move(map, from, by)).toMatchObject(expected);
+    });
+
+    /** Walk in steps of 3.2 pixels, and get each result. */
+    function walk(
+        map: TileMap,
+        [x, y]: [number, number],
+        direction: 1 | -1,
+        snap = 4,
+        steps = 60,
+    ) {
+        const results = [];
+        for (let step = 0; step < steps; step++) {
+            const result = move(map, [x, y], [direction * 3.2, 0.5], { snap });
+            results.push(result);
+            ({ x, y } = result);
+        }
+        return results;
+    }
+
+    const heights = (results: MoveBoxResult[]) => results.map(({ y }) => y);
+
+    test.each([
+        ["steep", steep, 1],
+        ["gentle", gentle, 1],
+        [
+            "steep, mirrored",
+            asciiMap(["........", "........", "#####\\..", "########"]),
+            -1,
+        ],
+    ] as const)(
+        "walks up and down a slope without leaving it: %s",
+        (_name, map, direction) => {
+            const [low, high] = direction > 0 ? [30, 222] : [226, 34];
+            const up = walk(map, [low, 74], direction);
+            const down = walk(map, [high, 42], direction > 0 ? -1 : 1);
+
+            for (const { left, right, ground } of [...up, ...down]) {
+                expect({ left, right }).toEqual({ left: false, right: false });
+                expect(ground).not.toBeNull();
+            }
+            expect(up.at(-1)?.x).toBeCloseTo(high);
+            expect(up.at(-1)?.y).toBeCloseTo(42);
+            expect(heights(up)).toEqual(heights(up).sort((a, b) => b - a));
+            expect(down.at(-1)?.x).toBeCloseTo(low);
+            expect(down.at(-1)?.y).toBeCloseTo(74);
+            expect(heights(down)).toEqual(heights(down).sort((a, b) => a - b));
+            expect(up.some(({ ground }) => ground === "slope")).toBe(true);
+        },
+    );
+
+    test("walks up two steep slopes in a row", () => {
+        const map = asciiMap([
+            "........",
+            "........",
+            ".../####",
+            "../#####",
+            "########",
+        ]);
+        const up = walk(map, [30, 106], 1);
+        expect(up.every(({ right, ground }) => !right && !!ground)).toBe(true);
+        expect(up.at(-1)?.y).toBeCloseTo(42);
+        const down = walk(map, [222, 42], -1);
+        expect(down.every(({ left, ground }) => !left && !!ground)).toBe(true);
+        expect(down.at(-1)?.y).toBeCloseTo(106);
+    });
+
+    test("leaves a slope when it walks down without a snap", () => {
+        const down = walk(steep, [222, 42], -1, 0);
+        expect(down.some(({ ground }) => ground === null)).toBe(true);
+    });
+
+    test("doesn't snap to a floor that's further down", () => {
+        const step = asciiMap(["....", "....", "##..", "####"]);
+        expect(move(step, [60, 42], [16, 0.5], { snap: 4 })).toMatchObject({
+            x: 76,
+            y: 42.5,
+            ground: null,
+        });
+    });
+
+    test("snaps down to another box", () => {
+        const box = { x: 48, y: 74, ...SIZE, oneWay: true }; // its top is at 52
+        const result = move(floor, [48, 27], [0, 0.5], {
+            snap: 4,
+            boxes: [box],
+        });
+        expect(result.y).toBe(30);
+        expect(result.ground).toBe(box);
+    });
+
+    test("a jump into a slope goes on along it", () => {
+        const result = move(steep, [70, 68], [8, -1]);
+        expect(result).toMatchObject({ x: 78, right: false, ground: null });
+        expect(result.y).toBeCloseTo(59); // a pixel above the floor, which is at 82 there
+    });
+
+    test("stops on a slope before its head gets into the ceiling", () => {
+        const low = asciiMap(["..######", "........", "../#####", "########"]);
+        let last = move(low, [40, 74], [3.2, 0.5], { snap: 4 });
+        for (let step = 0; step < 30; step++)
+            last = move(low, [last.x, last.y], [3.2, 0.5], { snap: 4 });
+        expect(last).toMatchObject({ right: true, ground: "slope" });
+        expect(last.y - SIZE.height / 2).toBeGreaterThanOrEqual(32);
+        expect(last.x).toBeLessThan(90);
+    });
+
+    test("walks off the top of a slope with nothing behind it", () => {
+        const cliff = asciiMap([
+            "........",
+            "........",
+            "../.....",
+            "###.....",
+        ]);
+        const steps = walk(cliff, [30, 74], 1, 4, 30);
+        expect(steps.every(({ right }) => !right)).toBe(true);
+        expect(steps.at(-1)?.ground).toBeNull();
+        expect(steps.at(-1)?.x).toBeCloseTo(126);
+    });
+});
+
 function pick(map: TileMap) {
     const { columns, lines, tileWidth, tileHeight, tileSets } = map;
     return { columns, lines, tileWidth, tileHeight, tileSets };

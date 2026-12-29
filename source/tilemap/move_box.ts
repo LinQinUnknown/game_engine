@@ -1,4 +1,5 @@
 import type { TileMap } from "./tile_map.js";
+import type { TileSlope } from "./tile_set.js";
 
 /** A rectangle that isn't rotated. Its x/y is its center, in pixels. */
 export interface Box {
@@ -32,6 +33,11 @@ export interface MoveBoxArgs {
     boxes?: readonly ObstacleBox[];
     /** Fall through the one-way tiles and boxes. */
     dropThrough?: boolean;
+    /**
+     * How far it follows the floor down, in pixels (default 0). Without it, a box that walks down a slope keeps falling
+     * for a moment. Give it a bit more than a step's `dx` while it walks, and leave it out while it jumps.
+     */
+    snap?: number;
 }
 
 export interface MoveBoxResult {
@@ -45,16 +51,16 @@ export interface MoveBoxResult {
     right: boolean;
     /** Whether it hit something above it. */
     top: boolean;
-    /** What it stands on: a tile, or one of the `boxes`. `null` in the air, and while it moves up. */
-    ground: "tile" | ObstacleBox | null;
+    /** What it stands on: a tile, a sloped one, or one of the `boxes`. `null` in the air, and while it moves up. */
+    ground: "tile" | "slope" | ObstacleBox | null;
 }
 
 const TOUCH = 1 / 1024; // how close two edges are to count as touching, as positions aren't exact
 
 /**
  * Move a box through the tiles of a map, and get where it ends and what stopped it. It moves to the side first, and
- * then up or down. It stops at tiles that are `"solid"`, and lands on the `"oneWay"` ones (see `TileCollision`).
- * Nothing stops it outside of the map.
+ * then up or down. It stops at tiles that are `"solid"`, lands on the `"oneWay"` ones, and walks over slopes (see
+ * `TileCollision`). On a slope, the middle of its bottom is on the floor. Nothing stops it outside of the map.
  *
  * It changes nothing and works without a canvas. The same arguments give the same result in every browser, so it can
  * be used in the simulation of a `Timeline` or a `Rollback`.
@@ -108,7 +114,9 @@ class Mover {
     private readonly halfHeight: number;
     private readonly startBottom: number;
     private readonly up: boolean;
+    private readonly snap: number;
     private landed = false;
+    private shift = 0; // how far the slopes have moved it up or down
 
     constructor(args: MoveBoxArgs) {
         const { map, layers, box, boxes = [], dropThrough = false } = args;
@@ -121,6 +129,7 @@ class Mover {
         this.halfHeight = box.height / 2;
         this.startBottom = box.y + this.halfHeight;
         this.up = args.dy < 0;
+        this.snap = args.snap ?? 0;
         this.result = {
             x: box.x,
             y: box.y,
@@ -147,31 +156,133 @@ class Mover {
         if (to === result.x || result.left || result.right) return;
 
         const direction = to > result.x ? 1 : -1;
-        const edge = result.x + direction * this.halfWidth;
+        const from = result.x;
+        const edge = from + direction * this.halfWidth;
+        const distance = Math.abs(to - from);
+        const rate = Math.max(
+            this.findRate(from, distance),
+            this.findRate(to, distance),
+        );
+        // On a slope, the corner of the box is in the floor ahead of it.
         const stop = this.findSide(
             direction,
             edge,
             to + direction * this.halfWidth,
+            rate * (this.halfWidth + distance),
         );
+        let stopped = stop !== null;
 
-        if (stop === null) {
-            result.x = to;
-            return;
+        if (stop === null) result.x = to;
+        else if (stop !== edge) result.x = stop - direction * this.halfWidth;
+
+        if (rate > 0 && !this.climb(rate * distance)) {
+            result.x = from;
+            stopped = true;
+        }
+        if (stopped) {
+            if (direction > 0) result.right = true;
+            else result.left = true;
+        }
+    }
+
+    /** How steep the slope below a position is, or 0 without one. */
+    private findRate(x: number, distance: number) {
+        const { tileWidth, tileHeight } = this.map;
+        const bottom = this.result.y + this.halfHeight - TOUCH;
+        const column = Math.floor(x / tileWidth);
+        const lastLine = Math.floor(bottom / tileHeight);
+        const reach = (distance * tileHeight) / tileWidth; // up the steepest slope
+        let rate = 0;
+
+        for (
+            let line = Math.floor((bottom - reach) / tileHeight);
+            line <= lastLine;
+            line++
+        ) {
+            const slope = this.getSlope(column, line);
+
+            if (slope) {
+                rate = Math.max(
+                    rate,
+                    (Math.abs(slope.right - slope.left) * tileHeight) /
+                        tileWidth,
+                );
+            }
         }
 
-        if (stop !== edge) result.x = stop - direction * this.halfWidth;
-        if (direction > 0) result.right = true;
-        else result.left = true;
+        return rate;
+    }
+
+    /**
+     * Lift the box onto the floor at its middle, when that's at most `limit` above its bottom.
+     *
+     * @return `false` if there's no room above it.
+     */
+    private climb(limit: number) {
+        const { result } = this;
+        const { tileWidth, tileHeight } = this.map;
+        const bottom = result.y + this.halfHeight;
+        const highest = bottom - limit - TOUCH;
+        const column = Math.floor(result.x / tileWidth);
+        const lastLine = Math.floor((bottom - TOUCH) / tileHeight);
+
+        for (
+            let line = Math.floor(highest / tileHeight);
+            line <= lastLine;
+            line++
+        ) {
+            const slope = this.getSlope(column, line);
+            const y = slope
+                ? this.getSurface(slope, line)
+                : this.isFloor(column, line)
+                  ? line * tileHeight
+                  : Infinity;
+
+            if (y >= highest && y < bottom) {
+                const [first, last] = this.columns();
+                const top = y - 2 * this.halfHeight;
+
+                for (let a = first; a <= last; a++) {
+                    if (
+                        this.isSolid(a, Math.floor((top + TOUCH) / tileHeight))
+                    ) {
+                        return false;
+                    }
+                }
+
+                this.moveTo(y);
+                return true;
+            }
+        }
+
+        return true;
+    }
+
+    /** Put the bottom of the box somewhere else than where it would move to. */
+    private moveTo(bottom: number) {
+        const y = bottom - this.halfHeight;
+
+        this.shift += y - this.result.y;
+        this.result.y = y;
     }
 
     /**
      * The nearest side that stops the box's own side on its way. It's where the box already is, if that's inside of
      * something.
      */
-    private findSide(direction: 1 | -1, from: number, to: number) {
+    private findSide(
+        direction: 1 | -1,
+        from: number,
+        to: number,
+        ignored: number, // how much of the bottom doesn't count
+    ) {
         const { tileWidth, tileHeight } = this.map;
         const top = this.result.y - this.halfHeight + TOUCH;
-        const bottom = this.result.y + this.halfHeight - TOUCH;
+        const bottom = Math.max(
+            top,
+            this.result.y + this.halfHeight - ignored - TOUCH,
+        );
+        const middle = Math.floor(this.result.x / tileWidth);
         const firstLine = Math.floor(top / tileHeight);
         const lastLine = Math.floor(bottom / tileHeight);
         const first = Math.floor((from - direction * TOUCH) / tileWidth);
@@ -187,7 +298,18 @@ class Mover {
             column += direction
         ) {
             for (let line = firstLine; line <= lastLine; line++) {
-                if (this.isSolid(column, line)) {
+                const slope =
+                    column === middle ? null : this.getSlope(column, line);
+                const height = slope
+                    ? direction > 0
+                        ? slope.left
+                        : slope.right
+                    : 0;
+
+                if (
+                    this.isSolid(column, line) ||
+                    (height > 0 && (line + 1 - height) * tileHeight < bottom)
+                ) {
                     nearest =
                         column === first
                             ? from
@@ -221,47 +343,73 @@ class Mover {
     moveY(to: number) {
         const { result } = this;
 
+        to += this.shift;
+
         if (this.up) {
             this.rise(to);
             return;
         }
 
         const bottom = result.y + this.halfHeight;
-        const floor = this.findFloor(
-            bottom,
-            this.landed ? bottom : to + this.halfHeight,
-        );
+        const end = this.landed ? bottom : to + this.halfHeight;
+        const floor = this.findFloor(bottom, end);
 
         if (floor) {
             result.y = floor.y - this.halfHeight;
+            result.ground = floor.ground;
             this.landed = true;
-        } else if (!this.landed) {
-            result.y = to;
+            return;
         }
-        result.ground = floor?.ground ?? null;
+
+        result.y = end - this.halfHeight;
+        const below = this.snap > 0 && this.findFloor(end, end + this.snap);
+
+        if (below) this.moveTo(below.y);
+        result.ground = below ? below.ground : null;
     }
 
     /** The first thing to stand on between two heights. */
     private findFloor(from: number, to: number) {
-        const { tileHeight } = this.map;
+        const { tileWidth, tileHeight } = this.map;
         const [first, last] = this.columns();
+        const middle = Math.floor(this.result.x / tileWidth);
         const lastLine = Math.floor((to + TOUCH) / tileHeight);
         let y = Infinity;
-        let ground: "tile" | ObstacleBox = "tile";
+        let ground: MoveBoxResult["ground"] = "tile";
 
         for (
             let line = Math.ceil((from - TOUCH) / tileHeight);
             y === Infinity && line <= lastLine;
             line++
         ) {
+            // Its middle is on the slope, and its corner in the tile next to it.
+            if (this.getSlope(middle, line)) continue;
+
             for (let column = first; column <= last; column++) {
-                if (
-                    this.isSolid(column, line) ||
-                    (!this.dropThrough && this.isOneWay(column, line))
-                ) {
+                if (this.isFloor(column, line)) {
                     y = line * tileHeight;
                     break;
                 }
+            }
+        }
+
+        for (
+            let line = Math.floor((from - TOUCH) / tileHeight);
+            line <= lastLine;
+            line++
+        ) {
+            const slope = this.getSlope(middle, line);
+            if (!slope) continue;
+
+            const surface = this.getSurface(slope, line);
+
+            if (
+                surface >= from - TOUCH &&
+                surface <= to + TOUCH &&
+                surface < y
+            ) {
+                y = surface;
+                ground = "slope";
             }
         }
 
@@ -301,7 +449,7 @@ class Mover {
             line--
         ) {
             for (let column = first; column <= last; column++) {
-                if (this.isSolid(column, line)) {
+                if (this.isSolid(column, line) || this.getSlope(column, line)) {
                     y = (line + 1) * tileHeight;
                     break;
                 }
@@ -351,10 +499,34 @@ class Mover {
         );
     }
 
-    private isOneWay(column: number, line: number) {
-        return this.layers.some(
-            (layer) =>
-                this.map.getTile(layer, column, line)?.collision === "oneWay",
-        );
+    /** If the top of a tile is a flat floor. */
+    private isFloor(column: number, line: number) {
+        return this.layers.some((layer) => {
+            const collision = this.map.getTile(layer, column, line)?.collision;
+
+            return (
+                collision === "solid" ||
+                (collision === "oneWay" && !this.dropThrough)
+            );
+        });
+    }
+
+    private getSlope(column: number, line: number): TileSlope | null {
+        for (const layer of this.layers) {
+            const collision = this.map.getTile(layer, column, line)?.collision;
+
+            if (typeof collision === "object") return collision;
+        }
+
+        return null;
+    }
+
+    /** Where the floor of a slope is, at the middle of the box. */
+    private getSurface({ left, right }: TileSlope, line: number) {
+        const { tileWidth, tileHeight } = this.map;
+        const across = this.result.x / tileWidth;
+        const height = left + (right - left) * (across - Math.floor(across));
+
+        return (line + 1 - height) * tileHeight;
     }
 }
