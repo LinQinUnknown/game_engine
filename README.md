@@ -30,6 +30,7 @@ Try [Orbit Guard](examples/orbit_guard/orbit_guard.ts) in **Games & Showcases**.
 - [Tweens](#tweens)
 - [Game loop](#game-loop)
 - [Collision detection](#collision-detection)
+- [Tilemaps](#tilemaps)
 - [Camera](#camera)
 - [Renderers](#renderers)
 - [Lights](#lights)
@@ -796,6 +797,102 @@ Each mask is centered on the element's position. The helper applies parent trans
 Enable `canvas.debug.showCollisions` to outline colliders, including hidden shapes, in the current simulation step. A container's category includes its children. For manual overlap tests like Iron Clash's attack boxes, assign `element.debugColor = "#ff465a"` to include a shape and clear it with `undefined`. This leaves visibility, picking and collision filters unchanged.
 
 Use `canvas.debug.showBounds` and `canvas.debug.showOrigins` independently for axis-aligned boxes and pivot points. All three overlays follow the camera and default to off.
+
+## Tilemaps
+
+Build levels in the [Tiled](https://www.mapeditor.org/) editor, draw them with `Game.TileLayer`, and move characters through them with `Game.moveBox()`. Export the map from Tiled as JSON, with the tileset embedded in it.
+
+This is a complete platformer character. In the map, the layer `ground` has the tiles, and an object of the type `start` says where the player starts:
+
+```ts
+await Game.init({ container: document.body, width: 640, height: 360 });
+Game.setFixedTimestep(1 / 60); // The same jump at any frame rate.
+
+const preload = new Game.Preload({ saveGlobal: true });
+await preload.loadManifest(
+    [
+        { id: "level", path: "level.json" },
+        { id: "tiles", path: "tiles.png" },
+    ],
+    "assets/",
+);
+
+const map = Game.parseTiledMap(Game.Preload.requireJson("level"));
+const images = await Promise.all(
+    map.tileSets.map(({ tileSet }) =>
+        Game.prepareTileSet(tileSet, Game.Preload.requireImage("tiles")),
+    ),
+);
+Game.addElement(new Game.TileLayer({ map, layer: "ground", images }));
+
+const start = map.objects.find(({ type }) => type === "start");
+const player = new Game.Rectangle({
+    x: start?.x ?? 100,
+    y: start?.y ?? 100,
+    width: 20,
+    height: 40,
+    color: "seagreen",
+});
+Game.addElement(player);
+
+const camera = new Game.Camera({ width: 640, height: 360 });
+camera.follow(player);
+Game.getCanvas().camera = camera;
+
+const keys = new Game.Keyboard({
+    left: "ArrowLeft",
+    right: "ArrowRight",
+    jump: "Space",
+});
+let speedY = 0;
+let onGround = false;
+
+Game.addToGameLoop(function (deltaTime) {
+    const direction =
+        Number(keys.isHeld("right")) - Number(keys.isHeld("left"));
+    const jumps = onGround && keys.isHeld("jump");
+
+    speedY = jumps ? -480 : speedY + 1400 * deltaTime;
+
+    const moved = Game.moveBox({
+        map,
+        layers: "ground",
+        box: player,
+        dx: direction * 200 * deltaTime,
+        dy: speedY * deltaTime,
+        snap: onGround && !jumps ? 5 : 0, // Stay on the floor down a slope.
+    });
+
+    player.setPosition(moved.x, moved.y);
+    onGround = moved.ground !== null;
+    if (onGround || (moved.top && speedY < 0)) speedY = 0;
+});
+```
+
+### What stops at a tile
+
+Give the tiles of the tileset a custom property named `collision` in Tiled. Tiles without it are only drawn.
+
+| `collision` | What it does                                                                                               |
+| ----------- | ---------------------------------------------------------------------------------------------------------- |
+| `solid`     | Stops from every side.                                                                                     |
+| `oneWay`    | Only stops what lands on its top. Pass `dropThrough: true` to `moveBox()` to fall through.                 |
+| `slope`     | A floor between two heights, in the properties `left` and `right`: from 0 (bottom) to 1 (top) of the tile. |
+
+A tile mirrored in Tiled mirrors its slope too. A slope that's turned or upside down is solid.
+
+`moveBox()` returns the new position and what the box touched, and changes nothing itself. It doesn't pass through tiles at any speed. Pass crates, lifts or other characters in `boxes`. With the same input it gives the same result in every browser, so it works in the `step()` of a `Timeline` or a `Rollback`. It's separate from the `collision` events: tiles don't send any.
+
+Read a tile with `map.getTile()` and change it with `map.setTile()`, which shows in the next frame. The custom properties of tiles, layers and objects are in their `properties`. An object's x/y is its center, like for an element.
+
+### Limits
+
+- Only orthogonal maps with a fixed size work. Set **Tile Layer Format** to CSV. Groups, image layers, templates and tilesets made of separate images aren't supported. `parseTiledMap()` throws an error that says what to change.
+- A tileset in its own file has to be exported as JSON too. Pass it in `tileSets`, by the path the map has for it.
+- Animated tiles and collision shapes from Tiled's editor are left out, and so are the parallax and the tint of a layer. Set `parallax` on the `TileLayer`.
+- `moveBox()` ignores the offset of a layer. Leave it at 0 for the layers that stop things.
+- The edges of tiles are drawn on whole pixels, as Safari shows lines between them otherwise. A tile can be up to half a pixel away from an element in the same position.
+- A layer only draws the tiles in view. Inside a container, scaled or rotated, it draws all of them, and Safari can show lines between them.
 
 ## Camera
 

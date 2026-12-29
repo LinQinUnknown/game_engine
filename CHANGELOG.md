@@ -11,6 +11,12 @@ entries of 3.0.0 first.
 
 ## [Unreleased]
 
+### Added
+
+- Load maps made in the Tiled editor with `Game.parseTiledMap()`, or make a `Game.TileMap` in code. Read and change its tiles, and find its objects by type.
+- Draw a layer of a map with `Game.TileLayer`. It only draws the tiles in view of the camera. Prepare the tileset's image once with `Game.prepareTileSet()`, which keeps lines from showing between the tiles.
+- Move characters through a map with `Game.moveBox()`: solid tiles, one-way platforms, slopes, and moving boxes to stand on. It works in the steps of a `Timeline` or a `Rollback`.
+
 ## [5.3.0] - 2026-12-24
 
 In the new Orbit Guard example, steer with one finger and aim with another.

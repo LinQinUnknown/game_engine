@@ -204,3 +204,49 @@ new Game.Html.Range({
     value: 50,
     onInput: (slider, value) => slider.setValue(value),
 });
+
+const tileSet = new Game.TileSet({
+    name: "tiles",
+    image: "tiles.png",
+    tileWidth: 32,
+    tileHeight: 32,
+    count: 2,
+    columns: 2,
+    tiles: {
+        0: { collision: "solid" },
+        1: { collision: { left: 0, right: 1 } },
+    },
+});
+const map = new Game.TileMap({
+    columns: 2,
+    lines: 1,
+    tileWidth: 32,
+    tileHeight: 32,
+    tileSets: [{ first: 1, tileSet }],
+    layers: [{ name: "ground", data: [1, 2] }],
+});
+const tile: Game.Tile | null = map.getTile("ground", 1, 0);
+const lift: Game.ObstacleBox = { x: 1, y: 2, width: 3, height: 4, dy: -1 };
+const moved: Game.MoveBoxResult = Game.moveBox({
+    map,
+    layers: ["ground"],
+    box: shot,
+    dx: 1,
+    dy: 2,
+    boxes: [lift],
+});
+const onLift: boolean = moved.ground === lift || moved.ground === "slope";
+const tiled: Game.TileMap = Game.parseTiledMap(JSON.parse("{}"), {
+    tileSets: { "tiles.json": {} },
+});
+const picture: Promise<Game.TileSetImage> = Game.prepareTileSet(
+    tileSet,
+    new Image(),
+);
+picture.then((image) =>
+    Game.addElement(
+        new Game.TileLayer({ map, layer: "ground", images: [image] }),
+    ),
+);
+// @ts-expect-error A layer is drawn with the images of its tilesets.
+new Game.TileLayer({ map, layer: "ground" });

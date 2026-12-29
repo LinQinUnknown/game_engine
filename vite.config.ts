@@ -16,7 +16,21 @@ export default defineConfig({
                 test: {
                     name: "unit",
                     include: ["{source,examples}/**/*.test.ts"],
-                    exclude: ["**/*.browser.test.ts"],
+                    exclude: ["**/*.browser.test.ts", "**/*.webkit.test.ts"],
+                },
+            },
+            // in WebKit, for what Safari draws differently with the 2d context (it has no WebGPU here)
+            {
+                extends: true,
+                test: {
+                    name: "webkit",
+                    include: ["{source,examples}/**/*.webkit.test.ts"],
+                    browser: {
+                        enabled: true,
+                        headless: true,
+                        provider: playwright(),
+                        instances: [{ browser: "webkit" }],
+                    },
                 },
             },
             // in Chromium, to check what the renderers draw (`pnpm run test:browser`)
