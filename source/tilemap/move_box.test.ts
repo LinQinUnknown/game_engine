@@ -286,6 +286,35 @@ describe("other boxes", () => {
             { y: 30, ground: null },
         );
     });
+
+    test("stays on a box that has moved down, after moving down with it", () => {
+        const sinking = { ...SIZE, x: 100, y: 64, dy: 10, oneWay: true }; // its top went from 32 to 42
+        const result = move(floor, [100, 42 - 22], [0, 0.5], {
+            boxes: [sinking],
+        });
+        expect(result).toMatchObject({ y: 20, ground: sinking });
+        expect(
+            move(floor, [100, 32 - 22], [0, 0.5], {
+                boxes: [sinking],
+                snap: 12,
+            }),
+        ).toMatchObject({ y: 20, ground: sinking });
+    });
+
+    test.each([
+        ["one-way", true],
+        ["solid", false],
+    ])("a rising %s box doesn't push it into a ceiling", (_name, oneWay) => {
+        // the ceiling ends at 32, and the box would lift it from 76 to 70
+        const rising = { ...SIZE, x: 60, y: 92, dy: -10, oneWay };
+        const under = move(ceiling, [60, 54], [0, 0.5], { boxes: [rising] });
+        expect(under.y - 22).toBeGreaterThanOrEqual(32);
+        // with enough room, it does lift it
+        const lower = { ...rising, y: 192 };
+        expect(
+            move(ceiling, [60, 154], [0, 0.5], { boxes: [lower] }),
+        ).toMatchObject({ y: 148, ground: lower });
+    });
 });
 
 describe("slopes", () => {

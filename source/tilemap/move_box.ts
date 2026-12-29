@@ -15,7 +15,7 @@ export interface ObstacleBox extends Box {
     readonly oneWay?: boolean;
     /**
      * How far it has moved up (negative) or down in this step. Move it before the boxes that can stand on it. Then a
-     * box that was above it lands on it, even if it has risen past its feet.
+     * box that was above it lands on it, even if it has risen past its feet. It doesn't lift a box into a ceiling.
      */
     readonly dy?: number;
 }
@@ -419,9 +419,10 @@ class Mover {
             if (
                 top < y &&
                 top <= to + TOUCH &&
-                this.startBottom <= top - (box.dy ?? 0) + TOUCH &&
+                this.startBottom <= top - Math.min(0, box.dy ?? 0) + TOUCH &&
                 !(box.oneWay && this.dropThrough) &&
-                this.isAcross(box)
+                this.isAcross(box) &&
+                this.canRise(top)
             ) {
                 y = top;
                 ground = box;
@@ -474,6 +475,30 @@ class Mover {
     }
 
     /** The first and last columns that the box is over. */
+    /** If the tiles leave room to lift its bottom to a height. */
+    private canRise(bottom: number) {
+        const { tileHeight } = this.map;
+        const [first, last] = this.columns();
+        const top = this.result.y - this.halfHeight;
+        const lastLine = Math.floor((top - TOUCH) / tileHeight);
+
+        for (
+            let line = Math.floor(
+                (bottom - 2 * this.halfHeight + TOUCH) / tileHeight,
+            );
+            line <= lastLine;
+            line++
+        ) {
+            for (let column = first; column <= last; column++) {
+                if (this.isSolid(column, line) || this.getSlope(column, line)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     private columns() {
         const { x } = this.result;
         const { tileWidth } = this.map;
