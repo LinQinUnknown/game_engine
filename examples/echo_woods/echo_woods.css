@@ -1,0 +1,62 @@
+.EchoWoods {
+    width: min(100%, 640px);
+    margin-inline: auto;
+    background: #0f181d;
+    color: #c4d3d6;
+    font:
+        15px/1.45 system-ui,
+        sans-serif;
+    text-align: left;
+}
+.EchoWoods header,
+.EchoWoods footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 12px 16px;
+}
+.EchoWoods strong {
+    font-size: 19px;
+    color: white;
+}
+.EchoWoods nav {
+    display: flex;
+    gap: 8px;
+}
+.EchoWoods canvas {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+.EchoWoods .help {
+    margin: 0;
+    padding: 12px 16px 0;
+    color: white;
+}
+.EchoWoods .keys {
+    flex: 1 1 300px;
+    font-size: 13px;
+}
+.EchoWoods button {
+    border: 1px solid #3d525b;
+    border-radius: 6px;
+    background: #1d2c33;
+    color: inherit;
+    padding: 8px 12px;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+.EchoWoods button:hover {
+    background: #2a3f48;
+}
+.EchoWoods button:focus-visible {
+    outline: 2px solid #ffe066;
+    outline-offset: 2px;
+}
+.EchoWoods button[aria-current] {
+    border-color: #ffe066;
+    color: white;
+}

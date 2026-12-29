@@ -20,3 +20,6 @@ iron_clash/gong.flac:
     - https://github.com/sgossner/VCSL (Idiophones/Struck Idiophones/Gong 1/gong_fff.wav)
     - license: CC0 1.0 (public domain)
     - shortened with a fade out, mono
+
+echo_woods/tiles.png:
+    - drawn by scripts/draw-echo-tiles.mjs

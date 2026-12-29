@@ -1,0 +1,198 @@
+import { Game, exampleRenderer, runOnLoad } from "../shared";
+import { Room } from "./room";
+import { Run } from "./run";
+import { Scene } from "./scene";
+import "./echo_woods.css";
+
+const WIDTH = 640;
+const HEIGHT = 360;
+
+runOnLoad(async () => {
+    const panel = document.createElement("main");
+    panel.className = "EchoWoods";
+    panel.innerHTML = `
+        <header>
+            <strong></strong>
+            <nav aria-label="Rooms"></nav>
+        </header>
+        <div class="room"></div>
+        <p class="help" role="status"></p>
+        <footer>
+            <span class="keys"></span>
+            <button type="button" class="restart">Restart</button>
+        </footer>`;
+    document.body.append(panel);
+
+    const title = panel.querySelector("strong");
+    const nav = panel.querySelector("nav");
+    const field = panel.querySelector<HTMLElement>(".room");
+    const help = panel.querySelector(".help");
+    const legend = panel.querySelector(".keys");
+    const restart = panel.querySelector<HTMLButtonElement>(".restart");
+    if (!title || !nav || !field || !help || !legend || !restart) return;
+
+    await Game.Keyboard.loadLayout();
+    await Game.init({
+        container: field,
+        width: WIDTH,
+        height: HEIGHT,
+        renderer: exampleRenderer,
+        backgroundColor: "#18242b",
+        label: "Echo Woods, a platformer in which you can go back in time.",
+    });
+    Game.setFixedTimestep(1 / 60);
+
+    const preload = new Game.Preload({ saveGlobal: true });
+    await preload.loadManifest(
+        [
+            { id: "tiles.png", path: "tiles.png" },
+            { id: "tiles.json", path: "tiles.json" },
+            { id: "room_1", path: "room_1.json" },
+            { id: "room_2", path: "room_2.json" },
+            { id: "room_3", path: "room_3.json" },
+        ],
+        "../assets/echo_woods/",
+    );
+
+    const input = new Game.Input(
+        {
+            left: ["KeyA", "ArrowLeft", "GamepadLeft", "GamepadLeftStickLeft"],
+            right: [
+                "KeyD",
+                "ArrowRight",
+                "GamepadRight",
+                "GamepadLeftStickRight",
+            ],
+            jump: ["Space", "KeyW", "ArrowUp", "GamepadA"],
+            down: ["KeyS", "ArrowDown", "GamepadDown", "GamepadLeftStickDown"],
+            rewind: ["KeyR", "ShiftLeft", "GamepadLB", "GamepadX"],
+            restart: ["Backspace", "GamepadBack"],
+        },
+        { requireFreshPress: true },
+    );
+    type Action = Parameters<typeof input.isHeld>[0];
+
+    const label = (action: Action, index = 0) =>
+        Game.Keyboard.getKeyLabel(input.getKeys(action)[index]);
+    const rooms = await Promise.all(
+        [
+            {
+                name: "Path",
+                help: "Reach the light. Fell down? Time goes back by itself.",
+            },
+            {
+                name: "Hold",
+                help: `Stand on the plate for a while. Then hold ${label("rewind")}, let go, and run to the door.`,
+            },
+            {
+                name: "Step up",
+                help: "Too high? Wait below it, go back in time, and stand on your echo.",
+            },
+        ].map(async (texts, index) => ({
+            ...texts,
+            ...(await loadRoom(`room_${index + 1}`)),
+        })),
+    );
+
+    legend.textContent = [
+        `${label("left")} ${label("right")} or ${label("left", 1)} ${label("right", 1)}: move`,
+        `${label("jump")}: jump`,
+        `${label("down")}: drop`,
+        `hold ${label("rewind")}: go back in time`,
+    ].join(" · ");
+
+    const buttons = rooms.map((_, index) => {
+        const button = document.createElement("button");
+
+        button.type = "button";
+        button.textContent = `Room ${index + 1}`;
+        button.onclick = () => open(index);
+        nav.append(button);
+
+        return button;
+    });
+    restart.textContent = `Restart (${label("restart")})`;
+    restart.onclick = () => rooms[current].run.restart();
+    // Don't leave the focus on a button that was clicked. With the keyboard, it stays.
+    panel.addEventListener("click", ({ target, detail }) => {
+        if (detail > 0 && target instanceof HTMLButtonElement) target.blur();
+    });
+
+    let current = 0;
+    let scene: Scene | null = null;
+
+    const open = (index: number) => {
+        const { name, help: text, run, images } = rooms[index];
+
+        current = index;
+        run.restart();
+        scene?.destroy();
+        scene = new Scene(run, images);
+        title.textContent = name;
+        help.textContent = text;
+        buttons.forEach((button, at) => {
+            if (at === index) button.setAttribute("aria-current", "page");
+            else button.removeAttribute("aria-current");
+        });
+    };
+
+    function finish() {
+        const message = new Game.Message({
+            body: "That's all for now",
+            container: Game.getCanvasContainer(),
+            background: true,
+            modal: true,
+            buttons: new Game.Html.Button({
+                value: "Play again",
+                callback: () => {
+                    message.clear();
+                    open(0);
+                },
+            }),
+        });
+    }
+
+    // A quick tap can be over before the step, so it counts as well.
+    const isDown = (action: Action) =>
+        input.isHeld(action) || input.wasPressed(action);
+
+    Game.addToGameLoop(() => {
+        const { run } = rooms[current];
+        if (run.room.finished) return; // the message is open
+
+        if (input.wasPressed("restart")) run.restart();
+
+        const events = run.update(
+            {
+                left: isDown("left"),
+                right: isDown("right"),
+                jump: isDown("jump"),
+                down: isDown("down"),
+            },
+            isDown("rewind"),
+        );
+        scene?.update();
+
+        if (!events.includes("gate")) return;
+        if (current + 1 < rooms.length) open(current + 1);
+        else finish();
+    });
+
+    open(0);
+});
+
+async function loadRoom(id: string) {
+    const map = Game.parseTiledMap(Game.Preload.requireJson(id), {
+        tileSets: { "tiles.json": Game.Preload.requireJson("tiles.json") },
+    });
+    const images = await Promise.all(
+        map.tileSets.map(({ tileSet }) =>
+            Game.prepareTileSet(
+                tileSet,
+                Game.Preload.requireImage(tileSet.image),
+            ),
+        ),
+    );
+
+    return { run: new Run(new Room(map)), images };
+}
