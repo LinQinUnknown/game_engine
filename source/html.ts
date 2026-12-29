@@ -278,6 +278,8 @@ export class HtmlContainer extends HtmlElement {
 
 export interface ValueArgs extends HtmlElementArgs {
     value: any;
+    /** Format numbers for display. Other values are still shown with String(). */
+    format?: (value: number) => string;
 }
 
 /**
@@ -285,11 +287,12 @@ export interface ValueArgs extends HtmlElementArgs {
  */
 export class Value extends HtmlElement {
     protected value: any;
+    protected format_value: ValueArgs["format"];
     element: HTMLElement;
 
     constructor(args: ValueArgs) {
-        // set properties before this
         super(args);
+        this.format_value = args.format;
 
         // .container only available after super()
         this.element = this._createElement();
@@ -315,7 +318,10 @@ export class Value extends HtmlElement {
         }
 
         this.value = value;
-        this.element.textContent = String(value);
+        this.element.textContent =
+            typeof value === "number" && this.format_value
+                ? this.format_value(value)
+                : String(value);
     }
 
     /**
@@ -331,6 +337,7 @@ export class Value extends HtmlElement {
     override clear() {
         this.element.remove();
         this.value = null;
+        this.format_value = undefined;
 
         super.clear();
     }
@@ -679,6 +686,8 @@ export interface RangeArgs extends HtmlElementArgs {
     max: number;
     value: number;
     step?: number;
+    /** Format the displayed value, including while dragging. Defaults to the step's decimal places. */
+    format?: (value: number) => string;
     /** Called while the slider moves. The second argument is the live value, before the change is committed. */
     onInput?: (button: Range, value: number) => void;
     /** Called when the player commits a change. `getValue()` now returns the new value. */
@@ -690,6 +699,7 @@ export interface RangeArgs extends HtmlElementArgs {
  */
 export class Range extends HtmlElement {
     protected value: HTMLElement | null;
+    protected format_value: RangeArgs["format"];
     protected input: HTMLInputElement | null;
     protected current_value = NaN; // so the first `setValue()` always updates the displayed value
     protected change_ref: ((event: Event) => any) | null;
@@ -698,6 +708,7 @@ export class Range extends HtmlElement {
 
     constructor(args: RangeArgs) {
         super(args);
+        this.format_value = args.format;
 
         const step = args.step ?? 1;
 
@@ -727,10 +738,7 @@ export class Range extends HtmlElement {
             const target = event.target as HTMLInputElement;
             const value = parseFloat(target.value);
 
-            if (this.value) {
-                this.value.textContent = value.toFixed(this.number_of_decimals);
-            }
-
+            this._showValue(value);
             args.onInput?.(this, value);
         };
 
@@ -768,8 +776,22 @@ export class Range extends HtmlElement {
         if (this.input) {
             this.input.value = valueStr;
         }
-        if (this.value) {
-            this.value.textContent = valueStr;
+        this._showValue(value, valueStr);
+    }
+
+    protected _showValue(value: number, defaultText?: string) {
+        if (!this.value) {
+            return;
+        }
+
+        if (this.format_value) {
+            const text = this.format_value(value);
+
+            this.value.textContent = text;
+            this.input?.setAttribute("aria-valuetext", text);
+        } else {
+            this.value.textContent =
+                defaultText ?? value.toFixed(this.number_of_decimals);
         }
     }
 
@@ -819,6 +841,7 @@ export class Range extends HtmlElement {
         this.removeEvents();
         this.change_ref = null;
         this.input_ref = null;
+        this.format_value = undefined;
 
         if (this.value) {
             this.value.remove();

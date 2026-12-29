@@ -11,6 +11,10 @@ entries of 3.0.0 first.
 
 ## [Unreleased]
 
+### Added
+
+- Pass a `format` function to `Html.Range` and `Html.Value` to display numbers in the player's language or add units.
+
 ## [5.3.0] - 2026-12-24
 
 In the new Orbit Guard example, steer with one finger and aim with another.

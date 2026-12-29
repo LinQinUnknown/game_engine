@@ -1247,6 +1247,7 @@ The HTML helpers (`Game.Html`) work from the keyboard and with screen readers:
 - The buttons are `<button>` elements: the player can go to them with Tab and click them with Enter and Space, and screen readers announce them. An inactive element (`setActive(false)`) is disabled.
 - The `preText` names a control for screen readers, so give one to a `Boolean` (a switch), a `MultipleOptions` (a group of buttons, the selected one pressed) and the inputs of a `Range` and a `Text`.
 - To preview a slider while dragging, use `Range` with `onInput: (slider, value) => preview(value)`. The label shows the live value. When the player commits the change, `getValue()` updates and `onChange` runs. See `dungeon` for an example.
+- To show numbers in the player's language, pass a `format` function to `Range` or `Value`, e.g. `format: new Intl.NumberFormat("de", { minimumFractionDigits: 2 }).format` to show `1.5` as `1,50`. The slider uses the same text for screen readers. `getValue()` and the callbacks still give you the original numbers.
 - `Game.Keyboard` leaves Enter and Space to a button that the player went to with Tab (but not to one that was clicked), and the keys that go to a dialog to it. Take the focus away from a button that starts the game (hide the menu, or call its `blur()`), or they keep clicking it.
 - The colors of the CSS are easy to read on its backgrounds (a contrast of 4.5:1 at least), the selected option isn't told apart by its color only, and the buttons are at least 24px tall.
 
