@@ -10,3 +10,4 @@ examples/_test/
 info.txt
 .DS_Store
 source/tilemap/fixtures/
+examples/assets/echo_woods/
