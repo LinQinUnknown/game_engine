@@ -72,6 +72,7 @@ export * from "./preload.js";
 export * from "./scrolling_bitmap.js";
 export * from "./sprite.js";
 export * from "./text.js";
+export * from "./tilemap/move_box.js";
 export * from "./tilemap/tile_map.js";
 export * from "./tilemap/tile_set.js";
 export * from "./tween.js";
