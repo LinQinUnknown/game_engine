@@ -50,6 +50,8 @@ runOnLoad(async () => {
             { id: "room_1", path: "room_1.json" },
             { id: "room_2", path: "room_2.json" },
             { id: "room_3", path: "room_3.json" },
+            { id: "room_4", path: "room_4.json" },
+            { id: "room_5", path: "room_5.json" },
         ],
         "../assets/echo_woods/",
     );
@@ -87,6 +89,14 @@ runOnLoad(async () => {
             {
                 name: "Step up",
                 help: "Too high? Wait below it, go back in time, and stand on your echo.",
+            },
+            {
+                name: "Relay",
+                help: "Your echo can do more than one thing. Show it the whole way.",
+            },
+            {
+                name: "Two jobs",
+                help: "One echo, two jobs.",
             },
         ].map(async (texts, index) => ({
             ...texts,
