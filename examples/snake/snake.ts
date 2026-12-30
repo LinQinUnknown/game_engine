@@ -1,102 +1,97 @@
-import * as Utilities from "@drk4/utilities";
-import { Direction } from "./state";
-import { DirectionValue, Tail, TailArgs } from "./tail";
+import { Game } from "../shared";
+import { Food } from "./food";
 
+const STEPS = {
+    left: { column: -1, line: 0 },
+    right: { column: 1, line: 0 },
+    up: { column: 0, line: -1 },
+    down: { column: 0, line: 1 },
+};
+
+export type Direction = keyof typeof STEPS;
+
+/** The snake's squares, which belong to a scene. It starts to the right. */
 export class Snake {
-    tails: Tail[];
-    first_tail: Tail;
+    private readonly parts: Game.Rectangle[] = []; // from the head to the end
+    private readonly turns: Direction[] = []; // the next ones, so that two quick key presses both count
+    private direction: Direction = "right";
 
-    constructor(args: TailArgs) {
-        const first = new Tail(args);
+    constructor(
+        private readonly scene: Game.Scene,
+        private readonly grid: Game.ElementGrid,
+        start: { column: number; line: number; length: number },
+    ) {
+        for (let a = 0; a < start.length; a++) {
+            this.parts.push(this.makePart(start.column - a, start.line));
+        }
+    }
 
-        this.tails = [first];
-        this.first_tail = first;
+    get length() {
+        return this.parts.length;
+    }
+
+    /** Turn at the next move. Only to the sides, since the snake can't turn around. */
+    turn(direction: Direction) {
+        const last = this.turns[this.turns.length - 1] ?? this.direction;
+        const isSide =
+            (STEPS[last].column === 0) !== (STEPS[direction].column === 0);
+
+        if (isSide && this.turns.length < 2) {
+            this.turns.push(direction);
+        }
     }
 
     /**
-     * Add a new tail at the end of the snake.
+     * Go one square ahead, and eat what's there.
+     *
+     * @return `false` if it can't, because there's a wall or the snake itself.
      */
-    addTail() {
-        const last = this.tails[this.tails.length - 1];
+    move() {
+        this.direction = this.turns.shift() ?? this.direction;
 
-        let column = last.column;
-        let line = last.line;
+        const step = STEPS[this.direction];
+        const head = this.parts[0].grid_data;
+        const end = this.parts[this.parts.length - 1];
+        const column = head.column + step.column;
+        const line = head.line + step.line;
 
-        if (last.direction === Direction.left) {
-            column++;
-        } else if (last.direction === Direction.right) {
-            column--;
-        } else if (last.direction === Direction.up) {
-            line++;
-        } else if (last.direction === Direction.down) {
-            line--;
+        if (!this.grid.isInGrid(column, line)) {
+            return false;
         }
 
-        const tail = new Tail({
-            column: column,
-            line: line,
-            path: Utilities.deepClone(last.path),
-            direction: last.direction,
+        const ahead = this.grid.get(column, line);
+
+        if (ahead instanceof Food) {
+            this.grid.remove(column, line);
+            ahead.destroy();
+            this.parts.unshift(this.makePart(column, line));
+
+            return true;
+        }
+
+        // the end moves away, so the head can go there
+        if (ahead !== null && ahead !== end) {
+            return false;
+        }
+
+        // all the squares look the same, so it's enough to put the last one in front
+        this.grid.move(end.grid_data.column, end.grid_data.line, column, line);
+        this.parts.pop();
+        this.parts.unshift(end);
+
+        return true;
+    }
+
+    private makePart(column: number, line: number) {
+        const part = new Game.Rectangle({
+            width: 10,
+            height: 10,
+            color: "green",
         });
 
-        this.tails.push(tail);
-    }
+        this.scene.addElement(part);
+        this.grid.add(part, column, line);
 
-    getDirection() {
-        return this.first_tail.direction;
-    }
-
-    changeDirection(newDirection: DirectionValue) {
-        const currentDirection = this.getDirection();
-
-        // already going that way
-        if (currentDirection === newDirection) {
-            return;
-        }
-
-        // don't allow to go to the opposing direction
-        if (
-            (currentDirection === Direction.left &&
-                newDirection === Direction.right) ||
-            (currentDirection === Direction.right &&
-                newDirection === Direction.left) ||
-            (currentDirection === Direction.up &&
-                newDirection === Direction.down) ||
-            (currentDirection === Direction.down &&
-                newDirection === Direction.up)
-        ) {
-            return;
-        }
-
-        const column = this.first_tail.column;
-        const line = this.first_tail.line;
-
-        const length = this.tails.length;
-
-        for (let a = 0; a < length; a++) {
-            this.tails[a].path.push({
-                column: column,
-                line: line,
-                direction: newDirection,
-            });
-        }
-    }
-
-    destroy() {
-        for (let a = this.tails.length - 1; a >= 0; a--) {
-            this.tails[a].destroy();
-        }
-    }
-
-    getTailSize() {
-        return this.tails.length;
-    }
-
-    tick() {
-        const length = this.tails.length;
-
-        for (let a = 0; a < length; a++) {
-            this.tails[a].tick();
-        }
+        return part;
     }
 }

@@ -751,7 +751,7 @@ Set `scene.paused = true` to stop its callbacks, and the logic, tweens and `coll
 
 When you change the scene in a callback, a tween, `logic()` or a collision, it happens at the end of that update. Anywhere else it happens right away. To start a level over, call `Game.setScene()` with a new one. After an `await` in `enter()`, check `this.active`: the player may have left the scene, and adding to it throws an error then.
 
-[Snake](examples/snake/main.ts) has a start, a pause and an end. In [Echo Woods](examples/echo_woods/scene.ts), each room is a scene.
+[Snake](examples/snake/scenes.ts) has a start, a pause and an end. In [Echo Woods](examples/echo_woods/scene.ts), each room is a scene.
 
 ## Collision detection
 

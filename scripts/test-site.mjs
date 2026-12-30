@@ -88,6 +88,8 @@ try {
     await checkOrbitGuardKeyboard(page);
     await run("culling");
     await checkCulling(page);
+    await run("snake", "main");
+    await checkSnake(page);
     await run("echo_woods");
     await checkEchoWoods(page);
     await checkEchoWoodsTouch(browser, base);
@@ -308,6 +310,38 @@ async function checkOrbitGuardKeyboard(page) {
     console.log(
         "Checked Orbit Guard keyboard play, focus, reversals and held movement across pause.",
     );
+}
+
+async function checkSnake(page) {
+    // The snake is the only thing that's this green.
+    const countSnake = () =>
+        page.locator("canvas").evaluate((el) => {
+            const { data } = el
+                .getContext("2d")
+                .getImageData(0, 0, el.width, el.height);
+            let count = 0;
+            for (let i = 0; i < data.length; i += 4)
+                if (data[i] === 0 && data[i + 1] === 128 && data[i + 3] === 255)
+                    count++;
+            return count;
+        });
+    const press = async (key, time) => {
+        await page.keyboard.press(key);
+        await page.clock.runFor(time);
+    };
+    await page.locator("canvas").waitFor();
+    await page.clock.runFor(3000);
+    assert.equal(await countSnake(), 0, "Expected the start screen");
+    await press("Space", 500);
+    assert.equal(await countSnake(), 400);
+    await press("p", 5000);
+    assert.equal(await countSnake(), 400, "Expected the game to be paused");
+    await press("p", 2000);
+    assert.equal(await countSnake(), 0, "Expected the end of the game");
+    await page.locator("canvas").click();
+    await page.clock.runFor(500);
+    assert.equal(await countSnake(), 400);
+    console.log("Checked the scenes of Snake.");
 }
 
 async function checkEchoWoods(page) {
