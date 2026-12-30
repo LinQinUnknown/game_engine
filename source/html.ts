@@ -700,6 +700,7 @@ export class Range extends HtmlElement {
     protected format_value: RangeArgs["format"];
     protected input: HTMLInputElement | null;
     protected current_value = NaN; // so the first `setValue()` always updates the displayed value
+    protected requested_value = NaN; // the last one that was asked for, which the slider can't always reach
     protected change_ref: ((event: Event) => any) | null;
     protected input_ref: ((event: Event) => any) | null;
     number_of_decimals: number;
@@ -749,15 +750,17 @@ export class Range extends HtmlElement {
     }
 
     /**
+     * Move the slider to a value, or to the nearest one it can have. Asking for the same value again does nothing, so a
+     * game can do it in every frame while the player drags the slider.
+     *
      * @param value New value to be set.
      */
     setValue(value: number) {
-        if (
-            value === this.current_value &&
-            this.input?.valueAsNumber === value
-        ) {
+        if (value === this.current_value || value === this.requested_value) {
             return;
         }
+
+        this.requested_value = value;
 
         if (this.input) {
             this.input.value = String(value);

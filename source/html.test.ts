@@ -365,6 +365,29 @@ describe("Range", function () {
         expect(onChange).toHaveBeenCalledWith(range);
     });
 
+    test.each([5, 12])(
+        "setting %d in every frame doesn't move the slider while the player drags it",
+        (value) => {
+            const range = new Range({ min: 0, max: 10, value });
+            const { input, label } = parts(range);
+            const reached = range.getValue();
+
+            input.value = "7";
+            input.dispatchEvent(new Event("input"));
+            range.setValue(value);
+            range.setValue(range.getValue());
+            expect(input.value).toBe("7");
+            expect(label.textContent).toBe("7");
+            input.dispatchEvent(new Event("change"));
+            expect(range.getValue()).toBe(7);
+
+            range.setValue(value);
+            expect(input.valueAsNumber).toBe(reached);
+            expect(label.textContent).toBe(String(reached));
+            expect(range.getValue()).toBe(reached);
+        },
+    );
+
     test("previews the live value without committing it and respects the slider's event lifecycle", function () {
         const onInput = vi.fn();
         const onChange = vi.fn();
