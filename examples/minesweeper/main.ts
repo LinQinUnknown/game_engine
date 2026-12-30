@@ -2,25 +2,34 @@ import * as Utilities from "@drk4/utilities";
 import { Game, eventPosition, exampleRenderer, runOnLoad } from "../shared";
 import { Square } from "./square";
 
-interface MainState {
-    init: () => void;
-    start: () => void;
-    clear: () => void;
-    restart: () => void;
-    minesAround: (column: number, line: number) => number;
-    selectDifficulty: (difficulty: string) => void;
+const DIFFICULTY = {
+    beginner: {
+        columns: 9,
+        lines: 9,
+        mines: 10,
+    },
+    intermediate: {
+        columns: 16,
+        lines: 16,
+        mines: 40,
+    },
+    advanced: {
+        columns: 30,
+        lines: 16,
+        mines: 99,
+    },
+};
+
+type Difficulty = keyof typeof DIFFICULTY;
+
+function isDifficulty(value: string): value is Difficulty {
+    return Object.prototype.hasOwnProperty.call(DIFFICULTY, value);
 }
 
-const Main: MainState = {
-    init: function () {},
-    start: function () {},
-    clear: function () {},
-    restart: function () {},
-    minesAround: function () {
-        return 0;
-    },
-    selectDifficulty: function () {},
-};
+const MAX_SCORES_SAVED = 5;
+
+let CURRENT_DIFFICULTY: Difficulty = "beginner";
+let TIMER: Utilities.Timer;
 
 runOnLoad(async function () {
     await Game.init({
@@ -68,136 +77,126 @@ runOnLoad(async function () {
         loadingMessage.clear();
 
         // start the game
-        Main.init();
-        Main.start();
+        addMenu();
+        restart();
     });
     preload.loadManifest(manifest, "../assets/images/");
 });
 
-(function () {
-    const DIFFICULTY = {
-        beginner: {
-            columns: 9,
-            lines: 9,
-            mines: 10,
-        },
-        intermediate: {
-            columns: 16,
-            lines: 16,
-            mines: 40,
-        },
-        advanced: {
-            columns: 30,
-            lines: 16,
-            mines: 99,
-        },
-    };
+function addMenu() {
+    // add the game menu
+    const menu = new Game.Html.HtmlContainer();
+    document.body.appendChild(menu.container);
 
-    type Difficulty = keyof typeof DIFFICULTY;
+    // restart button
+    const restartButton = new Game.Html.Button({
+        value: "Restart",
+        callback: restart,
+    });
+    menu.addChild(restartButton);
 
-    function isDifficulty(value: string): value is Difficulty {
-        return Object.prototype.hasOwnProperty.call(DIFFICULTY, value);
+    // show highscores
+    const highscore = new Game.Html.Button({
+        value: "Highscore",
+        callback: showHighScores,
+    });
+    menu.addChild(highscore);
+
+    // difficulty selection
+    const difficulty = new Game.Html.MultipleOptions({
+        options: ["beginner", "intermediate", "advanced"],
+        callback: function (button, position, htmlElement) {
+            selectDifficulty(htmlElement.textContent ?? "");
+        },
+    });
+    menu.addChild(difficulty);
+
+    // timer
+    const timer = new Game.Html.Value({
+        value: 0,
+    });
+    menu.addChild(timer);
+
+    TIMER = new Utilities.Timer({
+        updateElement: {
+            element: timer.element,
+        },
+    });
+
+    // init highscore
+    Game.HighScore.init(MAX_SCORES_SAVED, "minesweeper_high_score", true);
+
+    // setup keyboard shortcuts (`Game.Keyboard` leaves Space to a menu button that the player went to with Tab, but
+    // not to one that was clicked, which keeps the focus)
+    const controls = new Game.Keyboard({ restart: "Space" });
+
+    Game.addToGameLoop(function () {
+        if (controls.wasPressed("restart")) {
+            restart();
+        }
+    });
+}
+
+/** Start a new game, with the selected difficulty. */
+function restart() {
+    Game.setScene(new Play(CURRENT_DIFFICULTY));
+}
+
+function selectDifficulty(difficulty: string) {
+    if (!isDifficulty(difficulty)) {
+        throw new Error("Wrong difficulty value.");
     }
 
-    let GRID: Game.ElementGrid;
-    let CURRENT_DIFFICULTY: Difficulty = "beginner";
-    let NUMBER_OF_COLUMNS = DIFFICULTY[CURRENT_DIFFICULTY].columns;
-    let NUMBER_OF_LINES = DIFFICULTY[CURRENT_DIFFICULTY].lines;
-    let NUMBER_OF_MINES = DIFFICULTY[CURRENT_DIFFICULTY].mines;
-    let TIMER: Utilities.Timer;
-    let SELECTED_SQUARE: Square | null = null;
-    let HAS_ENDED = false;
-    let END_MESSAGE: Game.Message | null = null;
-    const MAX_SCORES_SAVED = 5;
+    CURRENT_DIFFICULTY = difficulty;
+    restart();
+}
 
-    Main.init = function () {
-        // add the game menu
-        const menu = new Game.Html.HtmlContainer();
-        document.body.appendChild(menu.container);
+/** One game, with a new field of mines. */
+class Play extends Game.Scene {
+    private readonly settings: (typeof DIFFICULTY)[Difficulty];
+    private readonly grid: Game.ElementGrid;
+    private selected: Square | null = null; // the one under the mouse
+    private hasEnded = false;
 
-        // restart button
-        const restart = new Game.Html.Button({
-            value: "Restart",
-            callback: Main.restart,
+    constructor(private readonly difficulty: Difficulty) {
+        super();
+
+        this.settings = DIFFICULTY[difficulty];
+        this.grid = new Game.ElementGrid({
+            squareSize: Square.SIZE,
+            columns: this.settings.columns,
+            lines: this.settings.lines,
         });
-        menu.addChild(restart);
+    }
 
-        // show highscores
-        const highscore = new Game.Html.Button({
-            value: "Highscore",
-            callback: showHighScores,
-        });
-        menu.addChild(highscore);
+    override enter() {
+        const { columns, lines, mines } = this.settings;
 
-        // difficulty selection
-        const difficulty = new Game.Html.MultipleOptions({
-            options: ["beginner", "intermediate", "advanced"],
-            callback: function (button, position, htmlElement) {
-                Main.selectDifficulty(htmlElement.textContent ?? "");
-            },
-        });
-        menu.addChild(difficulty);
-
-        // timer
-        const timer = new Game.Html.Value({
-            value: 0,
-        });
-        menu.addChild(timer);
-
-        TIMER = new Utilities.Timer({
-            updateElement: {
-                element: timer.element,
-            },
-        });
-
-        // init highscore
-        Game.HighScore.init(MAX_SCORES_SAVED, "minesweeper_high_score", true);
-
-        // setup keyboard shortcuts (`Game.Keyboard` leaves Space to a menu button that the player went to with Tab, but
-        // not to one that was clicked, which keeps the focus)
-        const controls = new Game.Keyboard({ restart: "Space" });
-
-        Game.addToGameLoop(function () {
-            if (controls.wasPressed("restart")) {
-                Main.restart();
-            }
-        });
-    };
-
-    Main.start = function () {
-        const canvas = Game.getCanvas();
-
-        canvas.updateDimensions(
-            NUMBER_OF_COLUMNS * Square.SIZE,
-            NUMBER_OF_LINES * Square.SIZE,
+        Game.getCanvas().updateDimensions(
+            columns * Square.SIZE,
+            lines * Square.SIZE,
         );
 
-        GRID = new Game.ElementGrid({
-            squareSize: Square.SIZE,
-            columns: NUMBER_OF_COLUMNS,
-            lines: NUMBER_OF_LINES,
-        });
-        HAS_ENDED = false;
-
+        this.onExit(() => TIMER.reset());
         TIMER.start();
 
-        const emptyPositions = GRID.getEmptyPositions();
+        const emptyPositions = this.grid.getEmptyPositions();
         const minesPositions = Utilities.getSeveralRandomInts(
             0,
             emptyPositions.length - 1,
-            NUMBER_OF_MINES,
+            mines,
         );
         let square;
         let column, line;
 
         // add all the squares
-        for (column = 0; column < NUMBER_OF_COLUMNS; column++) {
-            for (line = 0; line < NUMBER_OF_LINES; line++) {
+        for (column = 0; column < columns; column++) {
+            for (line = 0; line < lines; line++) {
                 square = new Square();
 
-                Game.addElement(square);
+                this.addElement(square);
 
-                GRID.add(square, column, line);
+                this.grid.add(square, column, line);
             }
         }
 
@@ -206,60 +205,33 @@ runOnLoad(async function () {
             const index = minesPositions[a];
             const position = emptyPositions[index];
 
-            square = GRID.get(position.column, position.line);
+            square = this.grid.get(position.column, position.line);
             square.value = Square.VALUE.mine;
         }
 
         // add the remaining values
-        for (column = 0; column < NUMBER_OF_COLUMNS; column++) {
-            for (line = 0; line < NUMBER_OF_LINES; line++) {
-                square = GRID.get(column, line);
+        for (column = 0; column < columns; column++) {
+            for (line = 0; line < lines; line++) {
+                square = this.grid.get(column, line);
 
                 if (square.value !== Square.VALUE.mine) {
-                    const minesAround = Main.minesAround(column, line);
+                    const minesAround = this.minesAround(column, line);
 
                     square.value = minesAround;
                 }
             }
         }
 
-        document.body.addEventListener("mousemove", mouseMove);
-        document.body.addEventListener("mouseup", mouseClick);
-    };
+        this.listen(document.body, "mousemove", (event) =>
+            this.mouseMove(event),
+        );
+        this.listen(document.body, "mouseup", (event) =>
+            this.mouseClick(event),
+        );
+    }
 
-    Main.clear = function () {
-        for (let column = 0; column < GRID.columns; column++) {
-            for (let line = 0; line < GRID.lines; line++) {
-                const square = GRID.get(column, line);
-
-                if (square) {
-                    square.destroy();
-                }
-            }
-        }
-
-        GRID.clear();
-
-        SELECTED_SQUARE = null;
-
-        TIMER.reset();
-
-        if (END_MESSAGE) {
-            END_MESSAGE.clear();
-            END_MESSAGE = null;
-        }
-
-        document.body.removeEventListener("mousemove", mouseMove);
-        document.body.removeEventListener("mouseup", mouseClick);
-    };
-
-    Main.restart = function () {
-        Main.clear();
-        Main.start();
-    };
-
-    Main.minesAround = function (column, line) {
-        const neighbors = GRID.getNeighbors(column, line);
+    private minesAround(column: number, line: number) {
+        const neighbors = this.grid.getNeighbors(column, line);
         let count = 0;
 
         for (let a = neighbors.length - 1; a >= 0; a--) {
@@ -269,80 +241,67 @@ runOnLoad(async function () {
         }
 
         return count;
-    };
+    }
 
-    Main.selectDifficulty = function (difficulty) {
-        if (!isDifficulty(difficulty)) {
-            throw new Error("Wrong difficulty value.");
-        }
-
-        const stats = DIFFICULTY[difficulty];
-
-        Main.clear();
-
-        CURRENT_DIFFICULTY = difficulty;
-        NUMBER_OF_COLUMNS = stats.columns;
-        NUMBER_OF_LINES = stats.lines;
-        NUMBER_OF_MINES = stats.mines;
-
-        Main.start();
-    };
-
-    function mouseMove(event: MouseEvent) {
+    private mouseMove(event: MouseEvent) {
         const { x, y } = eventPosition(event);
-        const position = GRID.toGrid(x, y);
+        const position = this.grid.toGrid(x, y);
 
         let square;
 
         try {
-            square = GRID.get(position.column, position.line);
+            square = this.grid.get(position.column, position.line);
         } catch {
             return;
         }
 
         if (!square || square.state === Square.STATE.revealed) {
             if (
-                SELECTED_SQUARE &&
-                SELECTED_SQUARE.state !== Square.STATE.revealed
+                this.selected &&
+                this.selected.state !== Square.STATE.revealed
             ) {
-                SELECTED_SQUARE.setMouseOver(false);
-                SELECTED_SQUARE = null;
+                this.selected.setMouseOver(false);
+                this.selected = null;
             }
         } else {
-            if (SELECTED_SQUARE !== square) {
+            if (this.selected !== square) {
                 if (
-                    SELECTED_SQUARE &&
-                    SELECTED_SQUARE.state !== Square.STATE.revealed
+                    this.selected &&
+                    this.selected.state !== Square.STATE.revealed
                 ) {
-                    SELECTED_SQUARE.setMouseOver(false);
+                    this.selected.setMouseOver(false);
                 }
 
                 square.setMouseOver(true);
 
-                SELECTED_SQUARE = square;
+                this.selected = square;
             }
         }
     }
 
-    function mouseClick(event: MouseEvent) {
+    private mouseClick(event: MouseEvent) {
         const button = event.button;
         const { x, y } = eventPosition(event);
-        const position = GRID.toGrid(x, y);
+        const position = this.grid.toGrid(x, y);
 
         let square;
 
         try {
-            square = GRID.get(position.column, position.line);
+            square = this.grid.get(position.column, position.line);
         } catch {
             return;
         }
 
-        if (HAS_ENDED || !square || square.state === Square.STATE.revealed) {
+        if (
+            this.hasEnded ||
+            !square ||
+            square.state === Square.STATE.revealed
+        ) {
             return;
         }
 
         if (button === Utilities.MouseButton.left) {
-            revealSquare(square);
+            this.revealSquare(square);
         } else if (button === Utilities.MouseButton.right) {
             if (square.state === Square.STATE.hidden) {
                 square.setState(Square.STATE.question_mark);
@@ -357,7 +316,7 @@ runOnLoad(async function () {
         }
     }
 
-    function revealSquare(square: Square) {
+    private revealSquare(square: Square) {
         if (square.state === Square.STATE.revealed) {
             return;
         }
@@ -365,21 +324,21 @@ runOnLoad(async function () {
         square.setState(Square.STATE.revealed);
 
         if (square.value === Square.VALUE.mine) {
-            gameOver(false);
+            this.gameOver(false);
             return;
         }
 
         // need to reveal all the blank values around it
         if (square.value === Square.VALUE.blank) {
-            revealAdjacents(square);
+            this.revealAdjacents(square);
         }
 
         // check if the game is won (when the un-revealed squares are all mines)
         let gameWon = true;
 
-        for (let column = 0; column < GRID.columns; column++) {
-            for (let line = 0; line < GRID.lines; line++) {
-                const element = GRID.get(column, line);
+        for (let column = 0; column < this.grid.columns; column++) {
+            for (let line = 0; line < this.grid.lines; line++) {
+                const element = this.grid.get(column, line);
 
                 if (
                     element.state !== Square.STATE.revealed &&
@@ -392,12 +351,12 @@ runOnLoad(async function () {
         }
 
         if (gameWon) {
-            gameOver(true);
+            this.gameOver(true);
         }
     }
 
-    function revealAdjacents(square: Square) {
-        const adjacents = GRID.getNeighbors(
+    private revealAdjacents(square: Square) {
+        const adjacents = this.grid.getNeighbors(
             square.grid_data.column,
             square.grid_data.line,
         );
@@ -410,16 +369,16 @@ runOnLoad(async function () {
 
                 // recursively reveal the adjacents of blank squares
                 if (adjacent.value === Square.VALUE.blank) {
-                    revealAdjacents(adjacent);
+                    this.revealAdjacents(adjacent);
                 }
             }
         }
     }
 
-    function revealAllMines() {
-        for (let column = 0; column < GRID.columns; column++) {
-            for (let line = 0; line < GRID.lines; line++) {
-                const square = GRID.get(column, line);
+    private revealAllMines() {
+        for (let column = 0; column < this.grid.columns; column++) {
+            for (let line = 0; line < this.grid.lines; line++) {
+                const square = this.grid.get(column, line);
 
                 if (square.value === Square.VALUE.mine) {
                     square.setState(Square.STATE.revealed);
@@ -428,89 +387,90 @@ runOnLoad(async function () {
         }
     }
 
-    function showHighScores() {
-        const canvasContainer = Game.getCanvasContainer();
-
-        const difficulties = ["beginner", "intermediate", "advanced"];
-        const length = difficulties.length;
-
-        const table = document.createElement("table");
-        let tr, td;
-
-        for (let a = 0; a < length; a++) {
-            const difficultyName = difficulties[a];
-            let scores = Game.HighScore.get(difficultyName);
-            tr = document.createElement("tr");
-
-            td = document.createElement("td");
-            td.textContent = difficultyName;
-
-            tr.appendChild(td);
-
-            if (!scores) {
-                scores = [];
-            }
-
-            for (let b = 0; b < MAX_SCORES_SAVED; b++) {
-                td = document.createElement("td");
-
-                const scoreValue = scores[b];
-
-                if (typeof scoreValue !== "undefined") {
-                    td.textContent = scoreValue + "s";
-                } else {
-                    td.textContent = "-";
-                }
-
-                tr.appendChild(td);
-            }
-
-            table.appendChild(tr);
-        }
-
-        const close = new Game.Html.Button({
-            value: "Close",
-            callback: function (_button) {
-                highScore.clear();
-            },
-        });
-
-        const highScore = new Game.Message({
-            body: table,
-            container: canvasContainer,
-            background: true,
-            modal: true,
-            closeOnEscape: true,
-            buttons: close,
-        });
-    }
-
-    function gameOver(hasWon: boolean) {
-        HAS_ENDED = true;
+    private gameOver(hasWon: boolean) {
+        this.hasEnded = true;
         TIMER.stop();
-        revealAllMines();
+        this.revealAllMines();
 
         let text;
 
         if (hasWon) {
             text = "You Won! " + TIMER.getTimeString() + "!";
 
-            Game.HighScore.add(CURRENT_DIFFICULTY, TIMER.getTimeSeconds());
+            Game.HighScore.add(this.difficulty, TIMER.getTimeSeconds());
         } else {
             text = "Game Over! You Lost!";
         }
 
         const canvasContainer = Game.getCanvasContainer();
 
-        const restart = new Game.Html.Button({
+        const button = new Game.Html.Button({
             value: "Restart",
-            callback: Main.restart,
+            callback: restart,
         });
-        END_MESSAGE = new Game.Message({
+        const message = new Game.Message({
             body: text,
             container: canvasContainer,
             background: true,
-            buttons: restart,
+            buttons: button,
         });
+        this.onExit(() => message.clear());
     }
-})();
+}
+
+function showHighScores() {
+    const canvasContainer = Game.getCanvasContainer();
+
+    const difficulties = ["beginner", "intermediate", "advanced"];
+    const length = difficulties.length;
+
+    const table = document.createElement("table");
+    let tr, td;
+
+    for (let a = 0; a < length; a++) {
+        const difficultyName = difficulties[a];
+        let scores = Game.HighScore.get(difficultyName);
+        tr = document.createElement("tr");
+
+        td = document.createElement("td");
+        td.textContent = difficultyName;
+
+        tr.appendChild(td);
+
+        if (!scores) {
+            scores = [];
+        }
+
+        for (let b = 0; b < MAX_SCORES_SAVED; b++) {
+            td = document.createElement("td");
+
+            const scoreValue = scores[b];
+
+            if (typeof scoreValue !== "undefined") {
+                td.textContent = scoreValue + "s";
+            } else {
+                td.textContent = "-";
+            }
+
+            tr.appendChild(td);
+        }
+
+        table.appendChild(tr);
+    }
+
+    const close = new Game.Html.Button({
+        value: "Close",
+        callback: function (_button) {
+            highScore.clear();
+        },
+    });
+
+    const highScore = new Game.Message({
+        body: table,
+        container: canvasContainer,
+        background: true,
+        modal: true,
+        closeOnEscape: true,
+        buttons: close,
+    });
+}
