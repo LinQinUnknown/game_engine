@@ -36,7 +36,7 @@ let changing = false;
  *
  *     Game.setScene(new Level());
  *
- * Examples -- `snake`, `2048`, `minesweeper`, `echo_woods`
+ * Examples -- `snake`, `2048`, `minesweeper`, `tower_defense`, `gem_tower_defense`, `echo_woods`
  */
 export class Scene {
     /**

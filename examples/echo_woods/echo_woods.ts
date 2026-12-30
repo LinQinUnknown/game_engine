@@ -2,7 +2,7 @@ import { Game, exampleRenderer, runOnLoad } from "../shared";
 import { Arrows } from "./arrows";
 import { Room } from "./room";
 import { Run, describeResult } from "./run";
-import { Scene } from "./scene";
+import { RoomScene } from "./scene";
 import { createSounds } from "./sounds";
 import "./echo_woods.css";
 
@@ -164,15 +164,15 @@ runOnLoad(async () => {
 
     let steps = 0; // since the first key
     let current = 0;
-    let scene: Scene | null = null;
+    let scene: RoomScene | null = null;
 
     const open = (index: number) => {
         const { name, help: text, run, images } = rooms[index];
 
         current = index;
         run.restart();
-        scene?.destroy();
-        scene = new Scene(run, images);
+        scene = new RoomScene(run, images);
+        Game.setScene(scene);
         title.textContent = name;
         help.textContent = text;
         buttons.forEach((button, at) => {

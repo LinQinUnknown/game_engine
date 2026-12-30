@@ -45,28 +45,40 @@ class Figure extends Game.Container {
 }
 
 /** Draws a room with plain shapes, and the camera that follows the player through it. */
-export class Scene {
+export class RoomScene extends Game.Scene {
     private readonly player = new Figure("#f2ead3", "#33454d");
     private readonly echo = new Figure("#5fb4ff", "#e4f3ff");
-    private readonly plates: {
+    private plates: {
         readonly object: Game.TileMapObject;
         readonly shape: Game.Rectangle;
-    }[];
-    private readonly doors: {
+    }[] = [];
+    private doors: {
         readonly name: string;
         readonly bars: readonly Game.Rectangle[];
-    }[];
-    private readonly tint: Game.Rectangle;
-    private readonly time: Game.Text;
-    private readonly elements: Game.Element[];
+    }[] = [];
+    private readonly tint = new Game.Rectangle({
+        width: Game.getCanvas().width,
+        height: Game.getCanvas().height,
+        color: "#3d7bff",
+    });
+    private readonly time = new Game.Text({
+        text: "",
+        textAlign: "center",
+        fontSize: 24,
+        color: "white",
+    });
 
     constructor(
         private readonly run: Run,
-        images: readonly Game.TileSetImage[],
+        private readonly images: readonly Game.TileSetImage[],
     ) {
+        super();
+    }
+
+    override enter() {
         const canvas = Game.getCanvas();
         const { width, height } = canvas;
-        const { map, gate, plates, doors } = run.room;
+        const { map, gate, plates, doors } = this.run.room;
         const dots: Game.Element[] = [];
         const addDots = (count: number, x: number, y: number) => {
             for (let dot = 0; dot < count; dot++) {
@@ -118,23 +130,10 @@ export class Scene {
                 ),
             };
         });
-        this.tint = new Game.Rectangle({
-            x: width / 2,
-            y: height / 2,
-            width,
-            height,
-            color: "#3d7bff",
-        });
+        this.tint.setPosition(width / 2, height / 2);
         this.tint.opacity = 0.25;
         this.tint.parallax = 0;
-        this.time = new Game.Text({
-            x: width / 2,
-            y: 20,
-            text: "",
-            textAlign: "center",
-            fontSize: 24,
-            color: "white",
-        });
+        this.time.setPosition(width / 2, 20);
         this.time.parallax = 0;
 
         const glow = new Game.Circle({
@@ -145,7 +144,7 @@ export class Scene {
         });
         glow.opacity = 0.25;
 
-        this.elements = [
+        this.addElement([
             ...LAYERS.map(
                 (layer) =>
                     new Trees({
@@ -163,15 +162,18 @@ export class Scene {
                 color: "#ffe066",
             }),
             ...this.plates.map(({ shape }) => shape), // the floor hides the part that's pressed into it
-            new Game.TileLayer({ map, layer: "ground", images }),
+            new Game.TileLayer({
+                map,
+                layer: "ground",
+                images: this.images,
+            }),
             ...this.doors.flatMap(({ bars }) => bars),
             ...dots,
             this.echo,
             this.player,
             this.tint,
             this.time,
-        ];
-        canvas.addChild(...this.elements);
+        ]);
 
         const camera = new Game.Camera({
             width,
@@ -205,9 +207,5 @@ export class Scene {
         this.tint.visible = rewinding && !Game.prefersReducedMotion();
         this.time.visible = rewinding;
         if (rewinding) this.time.text = `◀◀ ${run.secondsLeft.toFixed(1)} s`;
-    }
-
-    destroy() {
-        for (const element of this.elements) element.destroy();
     }
 }
