@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type * as Game from "../../source/index";
 import { asciiMap } from "../../tests/tile_map";
 import { IDLE, Room, type Keys, type RoomEvent } from "./room";
-import { Run } from "./run";
+import { Run, describeResult } from "./run";
 
 const keys = (...names: (keyof Keys)[]): Keys => ({
     ...IDLE,
@@ -355,4 +355,13 @@ test("restarting puts the room back, without an echo", () => {
     play(run, RIGHT, 10);
     expect(run.room.echo).toBeNull();
     expect(run.room.player.x).toBeCloseTo(132);
+});
+
+test.each([
+    [0, 0, "0:00 · 0 rewinds"],
+    [59 * 60 + 59, 1, "0:59 · 1 rewind"],
+    [187 * 60, 12, "3:07 · 12 rewinds"],
+    [3725 * 60, 2, "62:05 · 2 rewinds"],
+])("describes %d steps and %d rewinds", (steps, rewinds, text) => {
+    expect(describeResult(steps, rewinds)).toBe(text);
 });

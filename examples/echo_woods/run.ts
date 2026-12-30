@@ -200,3 +200,11 @@ export class Run {
         }
     }
 }
+
+/** The time and the number of rewinds, like `3:07 · 12 rewinds`. */
+export function describeResult(steps: number, rewinds: number) {
+    const seconds = Math.floor(steps / FPS);
+    const rest = String(seconds % 60).padStart(2, "0");
+
+    return `${Math.floor(seconds / 60)}:${rest} · ${rewinds} ${rewinds === 1 ? "rewind" : "rewinds"}`;
+}

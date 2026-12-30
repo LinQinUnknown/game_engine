@@ -31,6 +31,11 @@
     max-width: 100%;
     height: auto;
 }
+.EchoWoods .Game-Message-body strong {
+    display: block;
+    margin-top: 4px;
+    color: inherit;
+}
 .EchoWoods .touch {
     display: none;
 }
@@ -95,6 +100,10 @@
 .EchoWoods .sound[aria-pressed="false"] {
     opacity: 0.6;
     text-decoration: line-through;
+}
+.EchoWoods .Game-Message-container button {
+    border: 0;
+    background: none;
 }
 .EchoWoods button[aria-current] {
     border-color: #ffe066;

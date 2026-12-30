@@ -869,6 +869,8 @@ Game.addToGameLoop(function (deltaTime) {
 });
 ```
 
+[Echo Woods](examples/echo_woods/echo_woods.ts) is a puzzle platformer made this way. Hold **R** to go back in time, and what you did before plays again beside you as an echo. Its [rooms](examples/echo_woods/room.ts) are steps of a `Timeline`, and the closed doors and the echo are `boxes`, so you can stand on your echo.
+
 ### What stops at a tile
 
 Give the tiles of the tileset a custom property named `collision` in Tiled. Tiles without it are only drawn.

@@ -1,6 +1,6 @@
 import { Game, exampleRenderer, runOnLoad } from "../shared";
 import { Room } from "./room";
-import { Run } from "./run";
+import { Run, describeResult } from "./run";
 import { Scene } from "./scene";
 import { createSounds } from "./sounds";
 import "./echo_woods.css";
@@ -157,6 +157,7 @@ runOnLoad(async () => {
         Game.Sound.setGlobalGain(on);
     };
 
+    let steps = 0; // since the first key
     let current = 0;
     let scene: Scene | null = null;
 
@@ -176,8 +177,16 @@ runOnLoad(async () => {
     };
 
     function finish() {
+        const rewinds = rooms.reduce((sum, { run }) => sum + run.rewinds, 0);
+        const body = document.createElement("div");
+        const result = document.createElement("strong");
+
+        result.textContent = describeResult(steps, rewinds);
+        body.append("You found the way out", result);
+
         const message = new Game.Message({
-            body: "That's all for now",
+            body,
+            label: "You found the way out",
             container: Game.getCanvasContainer(),
             background: true,
             modal: true,
@@ -185,6 +194,8 @@ runOnLoad(async () => {
                 value: "Play again",
                 callback: () => {
                     message.clear();
+                    steps = 0;
+                    for (const { run } of rooms) run.rewinds = 0;
                     open(0);
                 },
             }),
@@ -201,15 +212,15 @@ runOnLoad(async () => {
 
         if (input.wasPressed("restart")) run.restart();
 
-        const events = run.update(
-            {
-                left: isDown("left"),
-                right: isDown("right"),
-                jump: isDown("jump"),
-                down: isDown("down"),
-            },
-            isDown("rewind"),
-        );
+        const keys = {
+            left: isDown("left"),
+            right: isDown("right"),
+            jump: isDown("jump"),
+            down: isDown("down"),
+        };
+        const events = run.update(keys, isDown("rewind"));
+
+        if (steps > 0 || Object.values(keys).includes(true)) steps++;
         scene?.update();
         sounds?.play(events);
         sounds?.setRewinding(run.rewinding);

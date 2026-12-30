@@ -88,6 +88,8 @@ try {
     await checkOrbitGuardKeyboard(page);
     await run("culling");
     await checkCulling(page);
+    await run("echo_woods");
+    await checkEchoWoods(page);
     await run("iron_clash");
     await checkIronClash(page);
     await page.goto(
@@ -305,6 +307,41 @@ async function checkOrbitGuardKeyboard(page) {
     console.log(
         "Checked Orbit Guard keyboard play, focus, reversals and held movement across pause.",
     );
+}
+
+async function checkEchoWoods(page) {
+    const canvas = page.locator("canvas");
+    const title = page.locator(".EchoWoods header strong");
+    const hold = async (key, time, wait) => {
+        await page.keyboard.down(key);
+        await page.clock.runFor(time);
+        await page.keyboard.up(key);
+        await page.clock.runFor(wait);
+    };
+    // The echo is the only thing that's this blue.
+    const countEcho = () =>
+        canvas.evaluate((el) => {
+            const { data } = el
+                .getContext("2d")
+                .getImageData(0, 0, el.width, el.height);
+            let count = 0;
+            for (let i = 0; i < data.length; i += 4)
+                if (data[i] < 90 && data[i + 2] > 130) count++;
+            return count;
+        });
+    await page.getByRole("button", { name: "Room 2" }).click();
+    await page.clock.runFor(100);
+    assert.equal(await title.innerText(), "Hold");
+    assert.ok(
+        await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+    );
+    await hold("d", 833, 500); // onto the plate that opens the door
+    assert.equal(await countEcho(), 0);
+    await hold("r", 700, 100);
+    assert.ok((await countEcho()) > 100, "Expected an echo after the rewind");
+    await hold("d", 3700, 100); // through the door that the echo keeps open
+    assert.equal(await title.innerText(), "Step up");
+    console.log("Checked the rewind and the echo of Echo Woods.");
 }
 
 async function checkCulling(page) {

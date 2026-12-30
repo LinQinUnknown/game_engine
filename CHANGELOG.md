@@ -16,6 +16,7 @@ entries of 3.0.0 first.
 - Load maps made in the Tiled editor with `Game.parseTiledMap()`, or make a `Game.TileMap` in code. Read and change its tiles, and find its objects by type.
 - Draw a layer of a map with `Game.TileLayer`. It only draws the tiles in view of the camera. Prepare the tileset's image once with `Game.prepareTileSet()`, which keeps lines from showing between the tiles.
 - Move characters through a map with `Game.moveBox()`: solid tiles, one-way platforms, slopes, and moving boxes to stand on. It works in the steps of a `Timeline` or a `Rollback`.
+- Play Echo Woods, a new example with five puzzle rooms. Go back in time, and work together with an echo of what you did before.
 
 ## [5.3.0] - 2026-12-24
 
