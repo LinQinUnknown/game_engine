@@ -277,11 +277,10 @@ export function _deferSceneChanges(run: () => void) {
 function applyDeferred() {
     if (deferred || changing || next === undefined) return;
 
-    try {
-        changeScene();
-    } finally {
-        Game._flushDestroyed();
-    }
+    const cleanup = new Cleanup();
+    cleanup.attempt(changeScene);
+    cleanup.attempt(Game._flushDestroyed);
+    cleanup.finish();
 }
 
 /** An error doesn't keep the game in between two scenes. */

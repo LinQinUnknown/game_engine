@@ -840,6 +840,34 @@ describe("an error", () => {
         expect(reportError.mock.calls).toEqual([[second], [third]]);
     });
 
+    test("in enter() isn't hidden by one in collision removal", async () => {
+        const report = vi
+            .spyOn(window, "reportError")
+            .mockImplementation(() => {});
+        const element = box();
+        const collision = new Game.CheckAll();
+        await Game.init({ ...settings, collision });
+        Game.addElement(element);
+        vi.spyOn(collision, "remove").mockImplementation(() => {
+            throw new Error("not removed");
+        });
+        const first = new Test();
+        first.exit = () => element.destroy();
+        setScene(first);
+        first.addToGameLoop(() =>
+            setScene(
+                new Test(() => {
+                    throw new Error("no level");
+                }),
+            ),
+        );
+        expect(() => run(1)).toThrow("no level");
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+            new Error("not removed"),
+        );
+        expect(onCanvas()).toEqual([]);
+    });
+
     test("in collision removal leaves no siblings behind and doesn't block later changes", async () => {
         const report = vi
             .spyOn(window, "reportError")
