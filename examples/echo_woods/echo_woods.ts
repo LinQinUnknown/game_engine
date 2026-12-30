@@ -2,6 +2,7 @@ import { Game, exampleRenderer, runOnLoad } from "../shared";
 import { Room } from "./room";
 import { Run } from "./run";
 import { Scene } from "./scene";
+import { createSounds } from "./sounds";
 import "./echo_woods.css";
 
 const WIDTH = 640;
@@ -19,6 +20,7 @@ runOnLoad(async () => {
         <p class="help" role="status"></p>
         <footer>
             <span class="keys"></span>
+            <button type="button" class="sound" aria-pressed="true">Sound</button>
             <button type="button" class="restart">Restart</button>
         </footer>`;
     document.body.append(panel);
@@ -28,8 +30,10 @@ runOnLoad(async () => {
     const field = panel.querySelector<HTMLElement>(".room");
     const help = panel.querySelector(".help");
     const legend = panel.querySelector(".keys");
+    const sound = panel.querySelector<HTMLButtonElement>(".sound");
     const restart = panel.querySelector<HTMLButtonElement>(".restart");
-    if (!title || !nav || !field || !help || !legend || !restart) return;
+    if (!title || !nav || !field || !help || !legend || !sound || !restart)
+        return;
 
     await Game.Keyboard.loadLayout();
     await Game.init({
@@ -128,6 +132,15 @@ runOnLoad(async () => {
         if (target instanceof HTMLButtonElement) target.blur();
     });
 
+    const sounds = createSounds();
+    sound.hidden = !sounds;
+    sound.onclick = () => {
+        const on = sound.getAttribute("aria-pressed") !== "true";
+
+        sound.setAttribute("aria-pressed", String(on));
+        Game.Sound.setGlobalGain(on);
+    };
+
     let current = 0;
     let scene: Scene | null = null;
 
@@ -182,6 +195,8 @@ runOnLoad(async () => {
             isDown("rewind"),
         );
         scene?.update();
+        sounds?.play(events);
+        sounds?.setRewinding(run.rewinding);
 
         if (!events.includes("gate")) return;
         if (current + 1 < rooms.length) open(current + 1);

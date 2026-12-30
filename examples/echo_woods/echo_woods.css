@@ -57,6 +57,13 @@
     outline: 2px solid #ffe066;
     outline-offset: 2px;
 }
+.EchoWoods .sound::before {
+    content: "♪ ";
+}
+.EchoWoods .sound[aria-pressed="false"] {
+    opacity: 0.6;
+    text-decoration: line-through;
+}
 .EchoWoods button[aria-current] {
     border-color: #ffe066;
     color: white;
