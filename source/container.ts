@@ -52,7 +52,7 @@ export interface ContainerArgs extends ElementArgs {
 export class Container extends Element {
     /**
      * Skip child logic while continuing to draw and dispatch events. Resuming uses only the next step's time.
-     * Collisions, separately scheduled callbacks and tweens still run.
+     * Collisions, separately scheduled callbacks and tweens still run. To stop those too, see `Scene.paused`.
      */
     paused: boolean;
     /** Time for this container's children. Advances whenever this container runs and isn't paused. */

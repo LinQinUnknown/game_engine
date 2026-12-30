@@ -182,7 +182,7 @@ export class Canvas extends EventDispatcher {
             }
 
             this._children.splice(index, 1);
-            element._parent_canvas = null;
+            element._parent_canvas = element._scene = null;
             element._detach();
             removed = true;
         }
@@ -197,7 +197,7 @@ export class Canvas extends EventDispatcher {
      */
     _removeChildren(elements: ReadonlySet<Element>) {
         for (const element of takeOut(this._children, elements)) {
-            element._parent_canvas = null;
+            element._parent_canvas = element._scene = null;
             element._detach();
         }
     }
@@ -295,7 +295,8 @@ export class Canvas extends EventDispatcher {
             if (
                 element.logicEnabled === true &&
                 element._parent_canvas === this &&
-                !element._destroyed
+                !element._destroyed &&
+                !element._scene?.paused
             ) {
                 element.logic(deltaTime);
             }

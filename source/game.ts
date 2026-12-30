@@ -10,6 +10,12 @@ import * as CollisionDetection from "./collision-detection/collision_detection.j
 import * as Sound from "./sound.js";
 import { Canvas, type CanvasArgs } from "./canvas.js";
 import type { Container } from "./container.js";
+import {
+    _changeScene,
+    setScene,
+    type Scene,
+    type SceneLoopOptions,
+} from "./scene.js";
 import { Tween } from "./tween.js";
 import { hasReached, timePast } from "./time.js";
 import {
@@ -46,6 +52,8 @@ interface Callback {
     count: number;
     isInterval: boolean;
     removed: boolean;
+    scene: Scene | null; // it's removed with the scene
+    whilePaused: boolean; // go on while the scene is paused
 }
 
 export interface GameLoopOptions {
@@ -97,6 +105,7 @@ let FIXED_TIMESTEP: number | null = null; // the time (in seconds) of each step 
 let ACCUMULATOR = 0; // with a fixed update rate, the time that passed but wasn't stepped yet (in seconds)
 let CAN_INTERPOLATE = false; // a fixed step has run since the last timing change
 let RENDER_ALPHA = 1; // where the drawing is between the last two steps (0 is the previous one, 1 the last one)
+let UPDATING = false; // the logic is running, so a change of the scene waits for its end
 let CHECK_NUMBER = 0; // goes up before each collision check (the vertices calculated before it are out of date)
 const STEP_TOLERANCE = 1e-6; // a step is due when the time is this close to it (in seconds), so a rounding error doesn't leave it for the next frame
 
@@ -252,6 +261,16 @@ function teardown() {
  * @internal
  */
 export function _reset() {
+    UPDATING = false;
+
+    try {
+        setScene(null);
+    } finally {
+        resetState();
+    }
+}
+
+function resetState() {
     // no `pause` event for this
     EVENTS.removeAllEventListeners();
     stopWatchingMotion();
@@ -769,22 +788,72 @@ export function addToGameLoop(
     callback: (deltaTime: number) => any,
     options?: GameLoopOptions,
 ) {
+    return addCallback(callback, options, null);
+}
+
+function addCallback(
+    callback: (deltaTime: number) => any,
+    options: SceneLoopOptions | undefined,
+    scene: Scene | null,
+) {
     if (!Utilities.isFunction(callback)) {
         return false;
     }
 
-    const delay = options?.delay ?? 0;
-    const isInterval = options?.interval ?? true;
-
     CALLBACKS.push({
         callback: callback,
-        isInterval: isInterval,
-        delay: delay,
+        isInterval: options?.interval ?? true,
+        delay: options?.delay ?? 0,
         count: 0,
         removed: false,
+        scene,
+        whilePaused: options?.whilePaused ?? false,
     });
 
     return true;
+}
+
+/**
+ * Add a callback that belongs to a scene (see `Scene.addToGameLoop()`).
+ * @internal
+ */
+export function _addSceneCallback(
+    scene: Scene,
+    callback: (deltaTime: number) => any,
+    options?: SceneLoopOptions,
+) {
+    return addCallback(callback, options, scene);
+}
+
+/**
+ * Remove the callbacks of a scene, and destroy its elements.
+ * @internal
+ */
+export function _removeScene(scene: Scene) {
+    for (let a = CALLBACKS.length - 1; a >= 0; a--) {
+        if (CALLBACKS[a].scene === scene) {
+            CALLBACKS[a].removed = true;
+            CALLBACKS.splice(a, 1);
+        }
+    }
+
+    for (const canvas of ALL_CANVAS) {
+        const elements = canvas
+            .getAllChildren()
+            .filter((element) => element._scene === scene);
+
+        // right away, so that they aren't drawn together with the next scene
+        canvas._removeChildren(new Set(elements));
+        for (const element of elements) element.destroy();
+    }
+}
+
+/**
+ * Whether the game's logic is running.
+ * @internal
+ */
+export function _isUpdating() {
+    return UPDATING;
 }
 
 /**
@@ -1051,6 +1120,18 @@ function canvasToUpdate() {
  * @param deltaTime Time elapsed since the last update (in seconds).
  */
 function updateLogic(deltaTime: number) {
+    UPDATING = true;
+
+    try {
+        runLogic(deltaTime);
+    } finally {
+        UPDATING = false;
+    }
+
+    _changeScene();
+}
+
+function runLogic(deltaTime: number) {
     // One snapshot per logic step, before any callbacks or tweens can move the elements.
     for (const canvas of canvasToUpdate()) {
         canvas._savePrevious();
@@ -1113,7 +1194,7 @@ function callbacks(deltaTime: number) {
     for (let a = calls.length - 1; a >= 0; a--) {
         const call = calls[a];
 
-        if (call.removed) {
+        if (call.removed || (call.scene?.paused && !call.whilePaused)) {
             continue;
         }
 

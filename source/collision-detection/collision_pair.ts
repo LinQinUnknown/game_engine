@@ -53,6 +53,10 @@ export function checkPair(one: Element, two: Element) {
         return;
     }
 
+    if (one._isInPausedScene() || two._isInPausedScene()) {
+        return;
+    }
+
     if (oneCollidesWithTwo) {
         one.dispatchEvent("collision", { element: one, collidedWith: two });
     }

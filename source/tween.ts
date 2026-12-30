@@ -1,4 +1,5 @@
 import * as Utilities from "@drk4/utilities";
+import type { Element } from "./element.js";
 import { prefersReducedMotion } from "./motion.js";
 import { hasReached } from "./time.js";
 
@@ -459,8 +460,10 @@ export class Tween {
         // that stays (the older one could otherwise take over at its own progress when the newer one is started, and
         // the element jumps once it ends)
         for (const tween of tweens) {
+            const element = tween._element as Partial<Element>;
+
             // skip the ones removed in the meantime
-            if (tween._active) {
+            if (tween._active && !element._isInPausedScene?.()) {
                 tween.skipped = false;
                 tween._update?.(deltaTime);
             }

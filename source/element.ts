@@ -9,6 +9,7 @@ import * as CollisionDetection from "./collision-detection/collision_detection.j
 import { canQuery } from "./collision-detection/collision_pair.js";
 import * as Transform from "./transform.js";
 import * as Game from "./game.js";
+import type { Scene } from "./scene.js";
 import { Tween } from "./tween.js";
 
 export interface ElementArgs extends EventDispatcherArgs {
@@ -118,6 +119,8 @@ export abstract class Element extends EventDispatcher {
     _container: Container | null; // the container this element was added to
     /** @internal */
     _parent_canvas: Canvas | null; // the canvas this element was added to (directly, not through a container)
+    /** @internal */
+    _scene: Scene | null = null; // the scene that added it to its canvas
     /** @internal */
     _attached: boolean; // if it's in a canvas (directly or through containers), which is when it takes part in the collision detection
     /** @deprecated Use logicEnabled. */
@@ -781,6 +784,16 @@ export abstract class Element extends EventDispatcher {
      */
     isDestroyed() {
         return this._destroyed;
+    }
+
+    /**
+     * Whether it's in a scene that's paused, directly or through containers.
+     * @internal
+     */
+    _isInPausedScene(): boolean {
+        return this._container
+            ? this._container._isInPausedScene()
+            : (this._scene?.paused ?? false);
     }
 
     /**

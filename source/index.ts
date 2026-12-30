@@ -79,6 +79,7 @@ export * from "./tilemap/tile_set.js";
 export * from "./tilemap/tile_set_image.js";
 export * from "./tilemap/tiled.js";
 export * from "./tween.js";
+export { getScene, Scene, type SceneLoopOptions, setScene } from "./scene.js";
 export * from "./bullet.js";
 export * from "./collision-detection/pixel_mask.js";
 export * from "./weapon.js";

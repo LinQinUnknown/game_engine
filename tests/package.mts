@@ -250,3 +250,16 @@ picture.then((image) =>
 );
 // @ts-expect-error A layer is drawn with the images of its tilesets.
 new Game.TileLayer({ map, layer: "ground" });
+
+// A scene and the types of its listeners.
+class Level extends Game.Scene {
+    override enter() {
+        this.listen(window, "keydown", ({ code }) => code.length);
+        this.listen(document.body, "click", ({ clientX }) => clientX);
+        this.listen(new Game.EventDispatcher(), "hit", (data) => data);
+        const options: Game.SceneLoopOptions = { delay: 1, whilePaused: true };
+        this.addToGameLoop((deltaTime) => deltaTime * 2, options);
+    }
+}
+Game.setScene(new Level());
+const scene: Game.Scene | null = Game.getScene();
