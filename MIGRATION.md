@@ -1,3 +1,9 @@
+# Updating from 5.3 to 5.4
+
+A game needs no changes. 5.4 only adds to the engine: [scenes](README.md#scenes) and [tilemaps](README.md#tilemaps).
+
+A game that already has screens of its own can move to scenes one screen at a time. What it adds with `Game.addElement()` and `Game.addToGameLoop()` stays until the game removes it, as before.
+
 # Updating from 5.2 to 5.3
 
 A game that uses the engine's elements, controls and messages needs no changes.
