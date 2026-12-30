@@ -1,49 +1,9 @@
 import { Game, eventPosition, exampleRenderer, runOnLoad } from "../shared";
 import { Creep } from "./creep";
-import { GridPosition } from "./state";
-import { setTowerDefenseState } from "./state";
+import { setTowerDefenseState, SQUARE_SIZE } from "./state";
 import { Terrain } from "./terrain";
 import { Tower } from "./tower";
 
-runOnLoad(async function () {
-    await Main.init();
-});
-
-interface MainState {
-    SQUARE_SIZE: number;
-    init: () => Promise<void>;
-    start: () => void;
-    getNextPosition: (column: number, line: number) => GridPosition;
-    restart: () => void;
-    setMoney: (money: number) => void;
-    addMoney: (money: number) => void;
-    getMoney: () => number;
-    setLife: (life: number) => void;
-    addLife: (life: number) => void;
-    getLife: () => number;
-    gameOver: () => void;
-}
-
-export const Main: MainState = {
-    SQUARE_SIZE: 25,
-    init: async function () {},
-    start: function () {},
-    getNextPosition: function () {
-        return { column: 0, line: 0 };
-    },
-    restart: function () {},
-    setMoney: function () {},
-    addMoney: function () {},
-    getMoney: function () {
-        return 0;
-    },
-    setLife: function () {},
-    addLife: function () {},
-    getLife: function () {
-        return 0;
-    },
-    gameOver: function () {},
-};
 const MAP_INFO = {
     columns: 16,
     lines: 16,
@@ -87,25 +47,17 @@ const MAP_INFO = {
     ],
 };
 
-let PATH: ReturnType<typeof Game.PathFinding.breadthFirstSearch>; // has the path that the creeps need to do to reach the destination
-let MENU_MONEY: Game.Html.Value; // reference to the menu element that shows/holds the current money value
-let MENU_LIFE: Game.Html.Value; // reference to the menu element that shows/holds the current life value
-let MENU_RESTART: Game.Html.Button;
-let TOWER_GRID: Game.Grid; // keeps track of where the towers are added
-let CREEP_HEALTH: number; // health of the next creeps to be added (it changes overtime)
-
-// top level container for all the elements
-let TERRAINS_CONTAINER: Game.Container;
-let BULLETS_CONTAINER: Game.Container;
-let CREEPS_CONTAINER: Game.Container;
-let TOWERS_CONTAINER: Game.Container;
-
 const CATEGORIES = {
     tower: 1,
     creep: 2,
 };
 
-Main.init = async function () {
+// the menu elements that show/hold the current money and lives
+let MENU_MONEY: Game.Html.Value;
+let MENU_LIFE: Game.Html.Value;
+let MENU_RESTART: Game.Html.Button;
+
+runOnLoad(async function () {
     await Game.init({
         container: document.body,
         width: 400,
@@ -113,259 +65,179 @@ Main.init = async function () {
         renderer: exampleRenderer,
     });
 
-    TERRAINS_CONTAINER = new Game.Container();
-    BULLETS_CONTAINER = new Game.Container();
-    CREEPS_CONTAINER = new Game.Container();
-    TOWERS_CONTAINER = new Game.Container();
-
-    // the order the containers are added, sets the stacking order of the elements (what elements are drawn first, and therefore are below the others)
-    Game.addElement(TERRAINS_CONTAINER);
-    Game.addElement(TOWERS_CONTAINER);
-    Game.addElement(CREEPS_CONTAINER);
-    Game.addElement(BULLETS_CONTAINER);
-
     // initialize the menu
     const menu = new Game.Html.HtmlContainer();
-    const life = new Game.Html.Value({
+
+    MENU_LIFE = new Game.Html.Value({
         value: 0,
         preText: "Lives:",
     });
-    const money = new Game.Html.Value({
+    MENU_MONEY = new Game.Html.Value({
         value: 0,
         preText: "Money:",
     });
-    const restart = new Game.Html.Button({
+    MENU_RESTART = new Game.Html.Button({
         value: "Restart",
-        callback: Main.restart,
+        callback: start,
     });
 
-    menu.addChild(life, money, restart);
+    menu.addChild(MENU_LIFE, MENU_MONEY, MENU_RESTART);
     document.body.appendChild(menu.container);
 
-    MENU_MONEY = money;
-    MENU_LIFE = life;
-    MENU_RESTART = restart;
+    start();
+});
 
-    // start the game
-    Main.start();
-};
+/** Start a new game. */
+function start() {
+    Game.setScene(new Play());
+}
 
-Main.start = function () {
-    let column;
-    let line;
+function add(value: Game.Html.Value, amount: number) {
+    value.setValue(value.getValue() + amount);
+}
 
-    // starting values
-    Main.setMoney(200);
-    Main.setLife(10);
-    CREEP_HEALTH = 100;
-
-    TOWER_GRID = new Game.Grid({
-        columns: MAP_INFO.columns,
-        lines: MAP_INFO.lines,
-    });
-
-    // add the terrain
-    // and initialize the tower's grid
-    for (line = 0; line < MAP_INFO.lines; line++) {
-        for (column = 0; column < MAP_INFO.columns; column++) {
-            const value = MAP_INFO.map[line][column];
-
-            // add the terrain
-            const terrain = new Terrain({
-                x: Main.SQUARE_SIZE * column + Main.SQUARE_SIZE / 2,
-                y: Main.SQUARE_SIZE * line + Main.SQUARE_SIZE / 2,
-            });
-            terrain.setPassable(value);
-
-            TERRAINS_CONTAINER.addChild(terrain);
-        }
-    }
-
-    // calculate the path
-    PATH = Game.PathFinding.breadthFirstSearch(
+/** One game, until there are no lives left. */
+class Play extends Game.Scene {
+    // has the path that the creeps need to do to reach the destination
+    private readonly path = Game.PathFinding.breadthFirstSearch(
         MAP_INFO.map,
         MAP_INFO.end,
         MAP_INFO.positionType,
     );
+    // keeps track of where the towers are added
+    private readonly towerGrid = new Game.Grid({
+        columns: MAP_INFO.columns,
+        lines: MAP_INFO.lines,
+    });
+    private readonly terrains = new Game.Container();
+    private readonly towers = new Game.Container();
+    private readonly creeps = new Game.Container();
+    private readonly bullets = new Game.Container();
+    private creepHealth = 100; // health of the next creeps to be added (it changes overtime)
 
-    // on click, add a tower (if it is on a valid position)
-    Game.getCanvasContainer().addEventListener("click", addTower);
+    override enter() {
+        MENU_MONEY.setValue(200);
+        MENU_LIFE.setValue(10);
 
-    // add some creeps every second
-    Game.addToGameLoop(addCreeps, { delay: 1 });
-    Game.addToGameLoop(tick, { delay: 0 });
-};
-
-Main.getNextPosition = function (column, line) {
-    const next = PATH[line][column];
-
-    // the creeps only walk on the path, which always leads to the destination
-    if (next === null) {
-        throw new Error(`There's no path from the position ${column}x${line}.`);
-    }
-
-    return next;
-};
-
-function clear() {
-    clearListeners();
-    clearElements();
-}
-
-function clearElements() {
-    // the containers stay (they set the drawing order), but the level's elements are thrown away
-    TERRAINS_CONTAINER.destroyAllChildren();
-    BULLETS_CONTAINER.destroyAllChildren();
-    CREEPS_CONTAINER.destroyAllChildren();
-    TOWERS_CONTAINER.destroyAllChildren();
-}
-
-function clearListeners() {
-    Game.getCanvasContainer().removeEventListener("click", addTower);
-    Game.removeFromGameLoop(addCreeps);
-    Game.removeFromGameLoop(tick);
-}
-
-Main.restart = function () {
-    clear();
-    Main.start();
-};
-
-/**
- * Add a creep at every spawn position.
- */
-function addCreeps() {
-    // add a creep in all the start/spawn positions
-    for (let a = 0; a < MAP_INFO.start.length; a++) {
-        const position = MAP_INFO.start[a];
-
-        const creep = new Creep({
-            column: position.column,
-            line: position.line,
-            health: CREEP_HEALTH,
-            category: CATEGORIES.creep,
+        setTowerDefenseState({
+            getNextPosition: (column, line) =>
+                this.getNextPosition(column, line),
+            addMoney: (amount) => add(MENU_MONEY, amount),
+            addLife: (amount) => add(MENU_LIFE, amount),
+            gameOver: () => this.checkGameOver(),
         });
-        CREEPS_CONTAINER.addChild(creep);
+
+        // the order the containers are added, sets the stacking order of the elements (what elements are drawn first, and therefore are below the others)
+        this.addElement([
+            this.terrains,
+            this.towers,
+            this.creeps,
+            this.bullets,
+        ]);
+
+        for (let line = 0; line < MAP_INFO.lines; line++) {
+            for (let column = 0; column < MAP_INFO.columns; column++) {
+                const terrain = new Terrain({
+                    x: SQUARE_SIZE * column + SQUARE_SIZE / 2,
+                    y: SQUARE_SIZE * line + SQUARE_SIZE / 2,
+                });
+                terrain.setPassable(MAP_INFO.map[line][column]);
+
+                this.terrains.addChild(terrain);
+            }
+        }
+
+        // on click, add a tower (if it is on a valid position)
+        this.listen(Game.getCanvasContainer(), "click", (event) =>
+            this.addTower(event),
+        );
+
+        // add some creeps every second
+        this.addToGameLoop(() => this.addCreeps(), { delay: 1 });
+        this.addToGameLoop(() => this.fire());
     }
 
-    // increase the creeps health
-    CREEP_HEALTH += 15;
-}
+    private getNextPosition(column: number, line: number) {
+        const next = this.path[line][column];
 
-/**
- * Add a tower on click event.
- */
-function addTower(event: MouseEvent) {
-    // check if we have the necessary money
-    if (Main.getMoney() < Tower.COST) {
-        return;
+        // the creeps only walk on the path, which always leads to the destination
+        if (next === null) {
+            throw new Error(
+                `There's no path from the position ${column}x${line}.`,
+            );
+        }
+
+        return next;
     }
 
-    const { x, y } = eventPosition(event);
-    const column = Math.floor(x / Main.SQUARE_SIZE);
-    const line = Math.floor(y / Main.SQUARE_SIZE);
+    /**
+     * Add a creep at every spawn position.
+     */
+    private addCreeps() {
+        for (const { column, line } of MAP_INFO.start) {
+            this.creeps.addChild(
+                new Creep({
+                    column,
+                    line,
+                    health: this.creepHealth,
+                    category: CATEGORIES.creep,
+                }),
+            );
+        }
 
-    // check if the position is valid for a tower
-    if (
-        column >= 0 &&
-        column < MAP_INFO.columns &&
-        line >= 0 &&
-        line < MAP_INFO.lines &&
-        TOWER_GRID.isEmpty(column, line) && // check if there isn't a tower already there
-        MAP_INFO.map[line][column] === 0
-    ) // check if this is a position not in the creeps path
-    {
-        const tower = new Tower({
-            column: column,
-            line: line,
-            bulletContainer: BULLETS_CONTAINER,
-            category: CATEGORIES.tower,
-            collidesWith: CATEGORIES.creep,
-        });
-        TOWERS_CONTAINER.addChild(tower);
-
-        TOWER_GRID.add(tower, column, line);
+        // increase the creeps health
+        this.creepHealth += 15;
     }
-}
 
-Main.setMoney = function (money) {
-    MENU_MONEY.setValue(money);
-};
+    /**
+     * Add a tower on click event.
+     */
+    private addTower(event: MouseEvent) {
+        // the game is over, or there isn't the necessary money
+        if (this.paused || MENU_MONEY.getValue() < Tower.COST) {
+            return;
+        }
 
-Main.addMoney = function (money) {
-    const current = MENU_MONEY.getValue();
+        const { x, y } = eventPosition(event);
+        const column = Math.floor(x / SQUARE_SIZE);
+        const line = Math.floor(y / SQUARE_SIZE);
 
-    MENU_MONEY.setValue(current + money);
-};
+        // check if the position is valid for a tower
+        if (
+            this.towerGrid.isInGrid(column, line) &&
+            this.towerGrid.isEmpty(column, line) && // check if there isn't a tower already there
+            MAP_INFO.map[line][column] === 0 // check if this is a position not in the creeps path
+        ) {
+            const tower = new Tower({
+                column: column,
+                line: line,
+                bulletContainer: this.bullets,
+                category: CATEGORIES.tower,
+                collidesWith: CATEGORIES.creep,
+            });
 
-Main.getMoney = function () {
-    return MENU_MONEY.getValue();
-};
-
-Main.setLife = function (life) {
-    MENU_LIFE.setValue(life);
-};
-
-Main.addLife = function (life) {
-    const current = MENU_LIFE.getValue();
-
-    MENU_LIFE.setValue(current + life);
-};
-
-Main.getLife = function () {
-    return MENU_LIFE.getValue();
-};
-
-Main.gameOver = function () {
-    const life = Main.getLife();
-
-    if (life <= 0) {
-        // stop the game
-        clearListeners();
-        Game.stopGameLoop();
-
-        MENU_RESTART.setActive(false);
-
-        // show a message telling the game is over
-        const container = Game.getCanvasContainer();
-        const button = new Game.Html.Button({
-            value: "Ok",
-            callback: function (_button) {
-                message.clear();
-                clearElements();
-                Game.startGameLoop();
-                MENU_RESTART.setActive(true);
-                Main.start();
-            },
-        });
-        const message = new Game.Message({
-            body: "Game Over!",
-            closeOnEscape: false,
-            container: container,
-            background: true,
-            modal: true,
-            buttons: button,
-        });
+            this.towers.addChild(tower);
+            this.towerGrid.add(tower, column, line);
+        }
     }
-};
 
-function tick() {
-    const towers = TOWERS_CONTAINER.getAllChildren().filter(
-        (element): element is Tower => element instanceof Tower,
-    );
-    const creeps = CREEPS_CONTAINER.getAllChildren();
+    /**
+     * The towers will attack a creep that is within its range.
+     */
+    private fire() {
+        const towers = this.towers
+            .getAllChildren()
+            .filter((element): element is Tower => element instanceof Tower);
 
-    // towers will attack a creep that is within its range
-    for (let a = 0; a < towers.length; a++) {
-        const tower = towers[a];
-        const weapon = tower.weapon;
+        for (const tower of towers) {
+            if (!tower.weapon.isReady()) {
+                continue;
+            }
 
-        if (weapon.isReady()) {
-            for (let b = 0; b < creeps.length; b++) {
-                const creep = creeps[b];
-
-                // fire 1 bullet if the creep is within the tower's range
-                if (
+            // fire 1 bullet if the creep is within the tower's range
+            const target = this.creeps
+                .getAllChildren()
+                .find((creep) =>
                     Game.CollisionDetection.circleCircle(
                         tower.x,
                         tower.y,
@@ -373,19 +245,42 @@ function tick() {
                         creep.x,
                         creep.y,
                         creep.width / 2,
-                    )
-                ) {
-                    weapon.fire(creep);
-                    break;
-                }
+                    ),
+                );
+
+            if (target) {
+                tower.weapon.fire(target);
             }
         }
     }
-}
 
-setTowerDefenseState({
-    getNextPosition: Main.getNextPosition,
-    addMoney: Main.addMoney,
-    addLife: Main.addLife,
-    gameOver: Main.gameOver,
-});
+    /**
+     * Stop the game when there are no lives left, and show a message.
+     */
+    private checkGameOver() {
+        // two creeps can reach the end at the same time
+        if (this.paused || MENU_LIFE.getValue() > 0) {
+            return;
+        }
+
+        this.paused = true;
+        MENU_RESTART.setActive(false);
+
+        const message = new Game.Message({
+            body: "Game Over!",
+            closeOnEscape: false,
+            container: Game.getCanvasContainer(),
+            background: true,
+            modal: true,
+            buttons: new Game.Html.Button({
+                value: "Ok",
+                callback: start,
+            }),
+        });
+
+        this.onExit(() => {
+            message.clear();
+            MENU_RESTART.setActive(true);
+        });
+    }
+}
