@@ -1218,3 +1218,60 @@ test("initializing the game again keeps the scene and its callbacks", async () =
     expect(getScene()).toBe(scene);
     expect(loop).toHaveBeenCalledTimes(1);
 });
+
+test("initializing the game again leaves the scene's elements for it to destroy", async () => {
+    const element = box();
+    const child = box();
+    const group = new Game.Container({ children: child });
+    const elements = [element, group, child];
+    setScene(new Test((scene) => scene.addElement([element, group])));
+    await Game.init(settings);
+    expect(onCanvas()).toEqual([]);
+    expect(elements.some((one) => one.isDestroyed())).toBe(false);
+    setScene(new Test());
+    expect(elements.every((one) => one.isDestroyed())).toBe(true);
+});
+
+test("initializing the game again still pauses the tweens of the scene's elements", async () => {
+    const element = box();
+    const scene = new Test((self) => self.addElement(element));
+    setScene(scene);
+    new Game.Tween(element).to({ x: 100 }, 1).start();
+    await Game.init(settings);
+    scene.paused = true;
+    run(5);
+    expect(element.x).toBe(0);
+    scene.paused = false;
+    run(5);
+    expect(element.x).toBeCloseTo(50);
+});
+
+test("after initializing the game again, the game can add the scene's elements somewhere else", async () => {
+    const [alone, inGroup, taken, back] = [box(), box(), box(), box()];
+    const scene = new Test((self) =>
+        self.addElement([alone, inGroup, taken, back]),
+    );
+    setScene(scene);
+    await Game.init(settings);
+    const group = new Game.Container({ children: inGroup });
+    Game.addElement([alone, group]);
+    Game.removeElement(taken);
+    scene.addElement(back);
+    setScene(new Test());
+    expect(onCanvas()).toEqual([alone, group]);
+    expect(
+        [alone, inGroup, taken, back].map((one) => one.isDestroyed()),
+    ).toEqual([false, false, false, true]);
+});
+
+test("initializing the game twice more still destroys an element of the scene once", async () => {
+    const element = box();
+    const destroy = vi.spyOn(element, "destroy");
+    const scene = new Test((self) => self.addElement(element));
+    setScene(scene);
+    await Game.init(settings);
+    scene.addElement(element);
+    await Game.init(settings);
+    setScene(new Test());
+    expect(destroy).toHaveBeenCalledTimes(1);
+});

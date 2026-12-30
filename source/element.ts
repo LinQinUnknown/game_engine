@@ -821,6 +821,8 @@ export abstract class Element extends EventDispatcher {
             return this._parent_canvas.removeChild(this);
         }
 
+        this._owner_scene = null; // it can still have one when another `init()` took it off the canvas
+
         return false;
     }
 

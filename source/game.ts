@@ -126,6 +126,7 @@ const CALLBACKS: Callback[] = [];
 
 const TO_BE_DESTROYED: Element[] = [];
 let DESTROY_SCHEDULED = false;
+const OFF_CANVAS: Element[] = []; // the current scene's elements that another `init()` took off the canvas
 
 export interface InitArgs extends CanvasArgs {
     /** Enable pointer events on canvases and elements. Pass true for drag capture with normal page scrolling. */
@@ -143,7 +144,8 @@ export interface InitArgs extends CanvasArgs {
  *
  * Calling it again replaces the previous game: its canvas are taken out of the page (and their elements are detached),
  * and a new canvas/collision detection is set up. The game loop callbacks, tweens and timing settings are kept,
- * but the new game starts with no elapsed frame time or partial logic step.
+ * but the new game starts with no elapsed frame time or partial logic step. The current scene is kept as well. Its
+ * detached elements are destroyed when it ends, unless the game has added them somewhere else.
  *
  * @param args Initialization options.
  * @return Resolves once the game is ready. Rejects (keeping the previous game, if any) with an unknown `renderer`,
@@ -255,7 +257,16 @@ function teardown() {
     CANVAS_CONTAINER.remove();
 
     for (const canvas of ALL_CANVAS) {
-        canvas.removeChild(canvas.getAllChildren());
+        for (const element of canvas.getAllChildren().slice()) {
+            const scene = element._owner_scene;
+            canvas.removeChild(element);
+
+            // the scene goes on, so it still pauses them, and destroys them when it ends
+            if (scene) {
+                element._owner_scene = scene;
+                OFF_CANVAS.push(element);
+            }
+        }
     }
 
     ALL_CANVAS.length = 0;
@@ -853,6 +864,14 @@ export function _removeScene(scene: Scene, cleanup: Cleanup) {
 
         return elements;
     });
+
+    for (const element of OFF_CANVAS.splice(0)) {
+        // It has no scene when the game added it somewhere else since then.
+        if (element._owner_scene === scene) {
+            element._owner_scene = null;
+            removed.push(element);
+        }
+    }
 
     for (const element of removed) cleanup.attempt(() => element.destroy());
 }

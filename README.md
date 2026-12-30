@@ -1054,7 +1054,7 @@ With WebGPU:
 - The full image must fit the device's texture size limit, even for a small crop. WebGPU skips an oversized image and warns once per source. Other draws in the frame continue.
 - If the device is lost, the engine requests a replacement and resumes drawing when it becomes available. If recovery fails, the active game receives one `webgpuerror` event with the original device's loss information. The simulation can continue even while the canvas stays blank. The next `Game.init()` with `"webgpu"` or `"auto"` tries again.
 
-To offer a Canvas 2D restart, listen once during setup and show the choice outside the affected canvas. A new `Game.init()` replaces the canvas and detaches its children, so the game needs to restore its scene.
+To offer a Canvas 2D restart, listen once during setup and show the choice outside the affected canvas. A new `Game.init()` replaces the canvas and detaches its children, so the game needs to add them again. A game with [scenes](#scenes) can start the level over instead, with `Game.setScene(new Level(1))`.
 
 ```ts
 Game.addEventListener("webgpuerror", (info) => {
