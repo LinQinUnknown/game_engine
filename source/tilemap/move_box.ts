@@ -29,7 +29,10 @@ export interface MoveBoxArgs {
     dx: number;
     /** How far to move it, in pixels. */
     dy: number;
-    /** What else can stop it. */
+    /**
+     * What else can stop it. One that stands on its head doesn't keep it from going up a slope or with a lift: move
+     * that one after it.
+     */
     boxes?: readonly ObstacleBox[];
     /** Fall through the one-way tiles and boxes. */
     dropThrough?: boolean;
@@ -58,9 +61,10 @@ export interface MoveBoxResult {
 const TOUCH = 1 / 1024; // how close two edges are to count as touching, as positions aren't exact
 
 /**
- * Move a box through the tiles of a map, and get where it ends and what stopped it. It moves to the side first, and
- * then up or down. It stops at tiles that are `"solid"`, lands on the `"oneWay"` ones, and walks over slopes (see
- * `TileCollision`). On a slope, the middle of its bottom is on the floor. Nothing stops it outside of the map.
+ * Move a box through the tiles of a map, and get where it ends and what stopped it. It goes up with the lift that it
+ * stands on, then moves to the side, and then up or down. It stops at tiles that are `"solid"`, lands on the
+ * `"oneWay"` ones, and walks over slopes (see `TileCollision`). On a slope, the middle of its bottom is on the floor.
+ * Nothing stops it outside of the map.
  *
  * Start it outside of the tiles: it isn't pushed out of one, and falls through the floor that its bottom is in.
  *
@@ -97,12 +101,16 @@ export function moveBox(args: MoveBoxArgs): MoveBoxResult {
         ),
     );
 
+    // Before it moves, so that it can walk on to something that has risen too.
+    if (dy >= 0) mover.ride();
+
     for (let part = 1; part <= parts; part++) {
         mover.moveX(box.x + dx * (part / parts));
         mover.moveY(box.y + dy * (part / parts));
     }
 
-    mover.catchUp();
+    // A lift can rise faster than a jump, and overtake it from below.
+    if (dy < 0) mover.ride();
 
     return mover.result;
 }
@@ -496,8 +504,7 @@ class Mover {
         const from = this.result.y - this.halfHeight;
         const limit = support ? end + TOUCH : end;
         const lastLine = Math.floor(limit / tileHeight);
-        const floor =
-            support === "slope" ? end + 2 * this.halfHeight : undefined;
+        const floor = (support ? end : from) + 2 * this.halfHeight;
         let y = -Infinity;
 
         for (
@@ -520,26 +527,45 @@ class Mover {
                 box !== support &&
                 !box.oneWay &&
                 bottom > Math.max(y, limit) &&
-                bottom <= from + TOUCH &&
+                bottom <= this.result.y && // its head can be a bit inside, see pushes()
+                !(support && this.pushes(box, support)) &&
                 this.isAcross(box)
             ) {
-                y = bottom;
+                y = Math.min(bottom, from);
             }
         }
 
         return y;
     }
 
-    private isCeiling(column: number, line: number, floor?: number) {
+    /**
+     * If a box above this one makes room for it, as that one moves after it. On a slope that's only what stands on its
+     * head, so that anything else stops the climb. A lift pushes all of them, as one can be about to land on it. One
+     * that its head is already in didn't make room the last time.
+     */
+    private pushes(box: ObstacleBox, support: ObstacleBox | "slope") {
+        const head = this.start.y - this.halfHeight;
+        const bottom = box.y + box.height / 2;
+
+        return support === "slope"
+            ? Math.abs(bottom - head) <= TOUCH &&
+                  this.isAcross(box, this.start.x)
+            : bottom <= head + TOUCH;
+    }
+
+    /** If a tile stops the head. The slopes that its floor leads up to don't. */
+    private isCeiling(column: number, line: number, floor: number) {
         if (this.isSolid(column, line)) return true;
         const slope = this.getSlope(column, line);
         if (!slope) return false;
-        if (floor === undefined) return true;
 
-        // A wide box's front corner can overlap the next ramp when the floor leads up to its near edge.
         const { tileWidth, tileHeight } = this.map;
         const middle = Math.floor(this.result.x / tileWidth);
-        if (column === middle) return true;
+        // A small and fast box climbs onto a slope that's above its head.
+        if (column === middle)
+            return this.getSurface(slope, line) < floor - TOUCH;
+
+        // A wide box's front corner can overlap the next ramp when the floor leads up to its near edge.
         const direction = column > middle ? 1 : -1;
         const near = direction > 0 ? slope.left : slope.right;
         return (
@@ -561,10 +587,8 @@ class Mover {
         );
     }
 
-    /** While it moves up, a box that rises faster can overtake it from below. Then it takes it along. */
-    catchUp() {
-        if (!this.up) return;
-
+    /** Go up with what has risen through its feet. */
+    ride() {
         const { result } = this;
 
         for (const box of this.boxes) {
@@ -576,7 +600,7 @@ class Mover {
                 this.isAcross(box) &&
                 this.canRise(top, box)
             ) {
-                result.y = top - this.halfHeight;
+                this.moveTo(top);
                 result.ground = box;
             }
         }

@@ -338,6 +338,51 @@ describe("other boxes", () => {
         },
     );
 
+    test.each([-3, 3])(
+        "walks %d pixels from a solid lift to the one beside it as both rise",
+        (dx) => {
+            const side = Math.sign(dx);
+            const lift = { x: 80, y: 89, width: 32, height: 20, dy: -1 };
+            const beside = { ...lift, x: 80 + side * 32 };
+            expect(
+                move(floor, [80 + side * 5, 58], [dx, 0.5], {
+                    boxes: [lift, beside],
+                }),
+            ).toMatchObject({
+                x: 80 + side * 5 + dx,
+                y: 57,
+                right: false,
+                left: false,
+            });
+        },
+    );
+
+    test.each([0, 0.5])(
+        "a lift takes a crate along, and somebody who's %d pixels above it",
+        (gap) => {
+            const lift = { x: 80, y: 89, width: 64, height: 20, dy: -1 }; // its top rose from 80 to 79
+            const crate = { x: 80, y: 64, width: 32, height: 32 }; // from 48 to 80
+            const rider = { ...SIZE, x: 80, y: 26 - gap };
+            expect(
+                moveBox({
+                    map: floor,
+                    layers: "ground",
+                    box: crate,
+                    dx: 0,
+                    dy: 0.5,
+                    boxes: [lift, rider],
+                }),
+            ).toMatchObject({ y: 63, ground: lift });
+            // the one on top moves after it
+            const raised = { ...crate, y: 63, dy: -1 };
+            expect(
+                move(floor, [80, rider.y], [0, 0.5], {
+                    boxes: [lift, raised],
+                }),
+            ).toMatchObject({ y: 25, ground: raised });
+        },
+    );
+
     test.each([0.5, -1])(
         "a lift can't carry a box through another solid box (dy %d)",
         (dy) => {
@@ -350,16 +395,30 @@ describe("other boxes", () => {
                 oneWay: true,
             };
             const roof = { x: 80, y: 26, width: 64, height: 20 }; // right above its head
-            const under = move(floor, [80, 58], [0, dy], {
+            // It could be somebody on its head, who moves out of the way after it.
+            const first = move(floor, [80, 58], [0, dy], {
                 boxes: [roof, lift],
             });
-            expect(under.y - SIZE.height / 2).toBeGreaterThanOrEqual(36);
+            expect(first).toMatchObject({ y: 52, ground: lift });
+            // It didn't, so this is as far as it goes.
+            const second = move(floor, [80, 52], [0, dy], {
+                boxes: [roof, { ...lift, y: 78 }],
+            });
+            expect(second.y).toBeGreaterThanOrEqual(52);
+            expect(second.ground).toBeNull();
             const through = move(floor, [80, 58], [0, dy], {
                 boxes: [lift, { ...roof, oneWay: true }],
             });
             expect(through).toMatchObject({ y: 52, ground: lift });
         },
     );
+
+    test("can't jump through a solid box that its head is in", () => {
+        const roof = { x: 80, y: 26, width: 64, height: 20 }; // from 16 to 36
+        expect(move(floor, [80, 57], [0, -8], { boxes: [roof] })).toMatchObject(
+            { y: 57, top: true },
+        );
+    });
 
     test("stays on a box that has moved down, after moving down with it", () => {
         const sinking = { ...SIZE, x: 100, y: 64, dy: 10, oneWay: true }; // its top went from 32 to 42
@@ -438,6 +497,15 @@ describe("slopes", () => {
     const steep = asciiMap(["........", "........", "../#####", "########"]);
     // the same from x 64 to 128
     const gentle = asciiMap(["........", "........", "..ab####", "########"]);
+    // a floor at 160 that goes up to the top of the map, from x 96 on
+    const hill = asciiMap([
+        "......./",
+        "....../#",
+        "...../##",
+        "..../###",
+        ".../####",
+        "########",
+    ]);
 
     test.each<
         [
@@ -605,8 +673,49 @@ describe("slopes", () => {
         expect(last.x).toBeLessThan(90);
     });
 
+    test("runs up a slope in steps that are longer than itself", () => {
+        const size = { width: 8, height: 8 };
+        let x = 40;
+        let y = 156;
+        for (let step = 0; step < 20; step++) {
+            const box = { x, y, ...size };
+            const moved = moveBox({
+                map: hill,
+                layers: "ground",
+                box,
+                dx: 10,
+                dy: 1,
+                snap: 11,
+            });
+            expect(moved.right).toBe(false);
+            ({ x, y } = moved);
+        }
+        expect([x, y]).toEqual([240, 12]);
+    });
+
+    test("a low and wide box can jump from anywhere on a slope", () => {
+        const stopped: number[] = [];
+        for (let x = 100; x < 200; x++) {
+            const box = { x, y: 248 - x, width: 40, height: 16 };
+            const jump = { map: hill, layers: "ground", box, dx: 0, dy: -8 };
+            if (moveBox(jump).top) stopped.push(x);
+        }
+        expect(stopped).toEqual([]);
+    });
+
+    test("walks up a slope with somebody on its head", () => {
+        const rider = { ...SIZE, x: 80, y: 14 }; // the feet are at 36
+        expect(
+            move(steep, [80, 58], [3, 0.5], { boxes: [rider] }),
+        ).toMatchObject({ x: 83, y: 55, right: false, ground: "slope" });
+        // and not any further into something that doesn't move out of the way
+        expect(
+            move(steep, [83, 55], [3, 0.5], { boxes: [rider] }),
+        ).toMatchObject({ x: 83, y: 55, right: true, ground: "slope" });
+    });
+
     test("a solid box over a slope stops a climb", () => {
-        const roof = { x: 80, y: 26, width: 64, height: 20 }; // bottom at 36
+        const roof = { x: 80, y: 25, width: 64, height: 20 }; // bottom at 35, a pixel above its head
         expect(
             move(steep, [80, 58], [3, 0.5], { boxes: [roof] }),
         ).toMatchObject({
