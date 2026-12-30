@@ -11,6 +11,13 @@ entries of 3.0.0 first.
 
 ## [Unreleased]
 
+## [5.4.0] - 2026-12-30
+
+Make games out of screens with scenes, and levels out of tiles with maps from
+the Tiled editor. The new Echo Woods example uses both. Snake now has a start,
+a pause and an end, and four more examples start over with a new scene. Games
+made for 5.3 need no changes.
+
 ### Added
 
 - Split a game into screens with `Game.Scene` and `Game.setScene()`. A scene removes its elements, callbacks and listeners when the game goes to another one. `paused` stops everything but the listeners, so a key can resume it.
@@ -968,7 +975,8 @@ pass of breaking API-consistency cleanups.
 - A suspended `AudioContext` is now resumed automatically when a sound starts,
   so audio becomes audible after the first user interaction.
 
-[Unreleased]: https://github.com/noobiept/game_engine/compare/v5.3.0...HEAD
+[Unreleased]: https://github.com/noobiept/game_engine/compare/v5.4.0...HEAD
+[5.4.0]: https://github.com/noobiept/game_engine/releases/tag/v5.4.0
 [5.3.0]: https://github.com/noobiept/game_engine/releases/tag/v5.3.0
 [5.2.0]: https://github.com/noobiept/game_engine/releases/tag/v5.2.0
 [5.1.0]: https://github.com/noobiept/game_engine/releases/tag/v5.1.0
