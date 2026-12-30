@@ -7,7 +7,8 @@ export interface SceneLoopOptions extends Game.GameLoopOptions {
     whilePaused?: boolean;
 }
 
-type ListenOptions = Omit<AddEventListenerOptions, "signal">;
+/** The options of `Scene.listen()`. The scene removes the listener itself, so there's no `signal`. */
+export type SceneListenOptions = Omit<AddEventListenerOptions, "signal">;
 
 let current: Scene | null = null;
 let next: Scene | null | undefined; // `undefined` when there's nothing to change to
@@ -92,36 +93,38 @@ export class Scene {
     /**
      * Listen to an event of the page or of an object of the engine, for as long as the scene lasts. It also works
      * while the scene is paused.
+     *
+     * @param options For events of the page, like in `addEventListener()`.
      */
     listen<K extends keyof WindowEventMap>(
         target: Window,
         type: K,
         listener: (event: WindowEventMap[K]) => void,
-        options?: ListenOptions,
+        options?: SceneListenOptions,
     ): void;
     listen<K extends keyof DocumentEventMap>(
         target: Document,
         type: K,
         listener: (event: DocumentEventMap[K]) => void,
-        options?: ListenOptions,
+        options?: SceneListenOptions,
     ): void;
     listen<K extends keyof HTMLElementEventMap>(
         target: HTMLElement,
         type: K,
         listener: (event: HTMLElementEventMap[K]) => void,
-        options?: ListenOptions,
+        options?: SceneListenOptions,
     ): void;
     listen(
         target: EventTarget | EventDispatcher,
         type: string,
         listener: (event: any) => void,
-        options?: ListenOptions,
+        options?: SceneListenOptions,
     ): void;
     listen(
         target: EventTarget | EventDispatcher,
         type: string,
         listener: (event: any) => void,
-        options?: ListenOptions,
+        options?: SceneListenOptions,
     ) {
         this._checkActive();
 
