@@ -4,6 +4,10 @@ Most games need no changes. 5.4 adds [scenes](README.md#scenes), [tilemaps](READ
 
 Check your sliders if you set one to a value outside of its range or between two steps. `getValue()` now returns the value that the slider moved to. With `max: 10`, `setValue(12)` gives 10, and it gave 12 before.
 
+Round the positions that you pass to a `Grid` or an `ElementGrid`, for example with `Math.floor()`. `isInGrid(2.5, 1)` now returns `false`, and it returned `true` before. Methods such as `add()` and `get()` throw an error for a line like 2.5, which they accepted before.
+
+An element is now in one cell of an `ElementGrid` at a time. When you add it to another cell, the one it was in is empty again. For something that takes up several cells, use a `Grid`.
+
 A game that already has screens of its own can move to scenes one screen at a time. What it adds with `Game.addElement()` and `Game.addToGameLoop()` stays until the game removes it, as before.
 
 # Updating from 5.2 to 5.3

@@ -11,24 +11,14 @@ entries of 3.0.0 first.
 
 ## [Unreleased]
 
-### Changed
-
-- In the 2048 example, swipe or use the arrow keys or WASD. The board shows the score and respects the player's reduced motion setting.
-- Minesweeper fits the board to the screen. Turn on Flag mode to place or remove a flag with a tap.
-
-### Fixed
-
-- `Grid` rejects fractional coordinates and `NaN` before moving anything. Placing an element again in an `ElementGrid` frees its old cell in that grid and stops a slide that was still running.
-- In 2048, blocks merge in pairs from the edge you're moving toward. A blocked move leaves the board alone, and the game ends as soon as there are no moves left.
-- Closing Minesweeper's high scores leaves the board untouched. Flagged squares stay covered when clicked or when a neighboring blank opens up.
-
 ## [5.4.0] - 2026-12-30
 
 Make games out of screens with scenes, and levels out of tiles with maps from
 the Tiled editor. The new Echo Woods example uses both. Snake now has a start,
 a pause and an end, and four more examples start over with a new scene. Games
 made for 5.3 keep working. If yours sets a slider to a value that it can't
-have, check the [migration guide](MIGRATION.md).
+have, or uses a `Grid` or an `ElementGrid`, check the
+[migration guide](MIGRATION.md).
 
 ### Added
 
@@ -42,10 +32,16 @@ have, check the [migration guide](MIGRATION.md).
 ### Changed
 
 - When you set an `Html.Range` to a value outside its range or between two steps, `getValue()` returns the value the slider reached. Its label keeps the decimals of the minimum, where the steps start, and ignores small rounding errors such as the one in `0.1 + 0.2`. If the minimum still needs more than 10 decimals (`-Math.PI`), the step sets the precision. The label no longer shows `-0.0` for zero.
+- In the 2048 example, swipe or use the arrow keys or WASD. The board shows the score and respects the player's reduced motion setting.
+- Minesweeper fits the board to the screen. Turn on Flag mode to place or remove a flag with a tap.
 
 ### Fixed
 
 - An error while one element is destroyed no longer keeps the rest of its container from being destroyed.
+- When your own collision algorithm throws an error in `add()`, the element is taken out of the canvas or the container again.
+- `Grid` rejects fractional coordinates and `NaN` before moving anything, and `isInGrid()` returns `false` for them. Placing an element again in an `ElementGrid` frees its old cell in that grid and stops a slide that was still running.
+- In 2048, blocks merge in pairs from the edge you're moving toward. A blocked move leaves the board alone, and the game ends as soon as there are no moves left.
+- Closing Minesweeper's high scores leaves the board untouched. Flagged squares stay covered when clicked or when a neighboring blank opens up.
 
 ## [5.3.0] - 2026-12-24
 
