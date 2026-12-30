@@ -1,9 +1,15 @@
 import { Game } from "../shared";
 import { BODY, type Body } from "./room";
 import type { Run } from "./run";
+import { Trees } from "./trees";
 
 const JUMP = 40; // moving further than this in a step is another place, not a movement
 const PRESSED = 5; // how far a plate goes down
+const PAIRS = ["#ffd166", "#c79bff"]; // each plate has the color of its door, and as many dots
+const LAYERS = [
+    { color: "#1c2a32", parallax: 0.3, seed: 11 },
+    { color: "#21323b", parallax: 0.6, seed: 4 },
+];
 
 /** The player or the echo: a box, with a mark for where they look. */
 class Figure extends Game.Container {
@@ -46,6 +52,10 @@ export class Scene {
         readonly object: Game.TileMapObject;
         readonly shape: Game.Rectangle;
     }[];
+    private readonly doors: {
+        readonly name: string;
+        readonly bars: readonly Game.Rectangle[];
+    }[];
     private readonly tint: Game.Rectangle;
     private readonly time: Game.Text;
     private readonly elements: Game.Element[];
@@ -56,19 +66,58 @@ export class Scene {
     ) {
         const canvas = Game.getCanvas();
         const { width, height } = canvas;
-        const { map, gate, plates } = run.room;
+        const { map, gate, plates, doors } = run.room;
+        const dots: Game.Element[] = [];
+        const addDots = (count: number, x: number, y: number) => {
+            for (let dot = 0; dot < count; dot++) {
+                dots.push(
+                    new Game.Circle({
+                        x: x + (dot - (count - 1) / 2) * 11,
+                        y,
+                        radius: 3.5,
+                        color: PAIRS[count - 1],
+                    }),
+                );
+            }
+        };
 
         this.echo.opacity = 0.5;
-        this.plates = plates.map((object) => ({
-            object,
-            shape: new Game.Rectangle({
-                x: object.x,
-                y: object.y,
-                width: object.width,
-                height: object.height,
-                color: "#ffd166",
-            }),
-        }));
+        this.plates = plates.map((object) => {
+            const { x, y, width, height, properties } = object;
+            const pair = doors.findIndex(
+                ({ name }) => name === properties.door,
+            );
+
+            addDots(pair + 1, x, y + height / 2 + 14);
+
+            return {
+                object,
+                shape: new Game.Rectangle({
+                    x,
+                    y,
+                    width,
+                    height,
+                    color: PAIRS[pair],
+                }),
+            };
+        });
+        this.doors = doors.map(({ name, x, y, width, height }, pair) => {
+            addDots(pair + 1, x, y - height / 2 - 14);
+
+            return {
+                name,
+                bars: [-1, 1].map(
+                    (side) =>
+                        new Game.Rectangle({
+                            x: x + side * (width / 2 - 2),
+                            y,
+                            width: 4,
+                            height,
+                            color: PAIRS[pair],
+                        }),
+                ),
+            };
+        });
         this.tint = new Game.Rectangle({
             x: width / 2,
             y: height / 2,
@@ -97,6 +146,15 @@ export class Scene {
         glow.opacity = 0.25;
 
         this.elements = [
+            ...LAYERS.map(
+                (layer) =>
+                    new Trees({
+                        ...layer,
+                        // what the camera can show of this layer
+                        width: width + (map.width - width) * layer.parallax,
+                        height: height + (map.height - height) * layer.parallax,
+                    }),
+            ),
             glow,
             new Game.Circle({
                 x: gate.x,
@@ -106,6 +164,8 @@ export class Scene {
             }),
             ...this.plates.map(({ shape }) => shape), // the floor hides the part that's pressed into it
             new Game.TileLayer({ map, layer: "ground", images }),
+            ...this.doors.flatMap(({ bars }) => bars),
+            ...dots,
             this.echo,
             this.player,
             this.tint,
@@ -136,6 +196,10 @@ export class Scene {
 
         for (const { object, shape } of this.plates) {
             shape.y = object.y + (room.isHeld(object.name) ? PRESSED : 0);
+        }
+
+        for (const { name, bars } of this.doors) {
+            for (const bar of bars) bar.opacity = room.isOpen(name) ? 0.25 : 1;
         }
 
         this.tint.visible = rewinding && !Game.prefersReducedMotion();
