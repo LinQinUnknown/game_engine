@@ -218,6 +218,76 @@ describe("tiles", () => {
     });
 });
 
+describe("movement limits", () => {
+    function setup() {
+        // Interrupt a runaway step or tile scan even if the input checks regress.
+        let reads = 0;
+        function check() {
+            if (++reads > 256) throw new Error("Too many reads on a 1x1 map");
+        }
+        const map = asciiMap(["."]);
+        map.getTile = () => {
+            check();
+            return null;
+        };
+        const box = {
+            get x() {
+                check();
+                return 16;
+            },
+            y: 16,
+            width: 16,
+            height: 16,
+        };
+        return { map, layers: "ground", box, dx: 0, dy: 0 };
+    }
+
+    test.each([
+        { dx: Infinity },
+        { dy: -Infinity },
+        { snap: Infinity },
+        { dx: NaN },
+        { dy: Number.MAX_VALUE },
+    ])("refuses a move it can't split into steps, %o", (change) => {
+        const args = setup();
+        expect(() => moveBox({ ...args, ...change })).toThrow(RangeError);
+    });
+
+    test("refuses non-finite coordinates, sizes and lift movement", () => {
+        const args = setup();
+        const { box } = args;
+        expect(() => moveBox({ ...args, box: { ...box, y: NaN } })).toThrow(
+            RangeError,
+        );
+        expect(() =>
+            moveBox({ ...args, box: { ...box, width: Infinity } }),
+        ).toThrow(RangeError);
+        expect(() =>
+            moveBox({ ...args, boxes: [{ ...box, dy: -Infinity }] }),
+        ).toThrow(RangeError);
+    });
+
+    test("a long snap finds a box below the map without scanning past the map", () => {
+        const ground = { x: 16, y: 1008, width: 32, height: 16 };
+        const result = moveBox({
+            ...setup(),
+            boxes: [ground],
+            snap: Number.MAX_VALUE,
+        });
+        expect(result.ground).toBe(ground);
+        expect(result.y).toBe(992);
+    });
+
+    test("a lift can carry a wide box beyond the map without scanning empty space", () => {
+        const args = setup();
+        const lift = { x: 16, y: -99968, width: 32, height: 16, dy: -100000 };
+        const box = { ...args.box, width: 100000 };
+        const result = moveBox({ ...args, box, boxes: [lift] });
+        expect(result.ground).toBe(lift);
+        expect(result.y).toBe(-99984);
+    });
+});
+
 describe("other boxes", () => {
     const solid = { x: 48, y: 74, ...SIZE }; // its top is at 52
     const oneWay = { ...solid, oneWay: true };
@@ -687,6 +757,107 @@ describe("slopes", () => {
             expect(down.at(-1)?.y).toBeCloseTo(74);
             expect(heights(down)).toEqual(heights(down).sort((a, b) => a - b));
             expect(up.some(({ ground }) => ground === "slope")).toBe(true);
+        },
+    );
+
+    test.each([
+        ["a fixed box", {}],
+        ["a lift at rest", { dy: 0 }],
+        ["a one-way box", { oneWay: true }],
+    ] as const)(
+        "walks between a slope and %s without losing the floor",
+        (_, options) => {
+            const block = { x: 80, y: 48, width: 32, height: 32, ...options };
+            for (const direction of [1, -1]) {
+                const map = asciiMap([
+                    ".....",
+                    direction > 0 ? "./..." : "...\\.",
+                    "#####",
+                ]);
+                const box = {
+                    x: 80 - direction * 18,
+                    y: 18,
+                    width: 16,
+                    height: 32,
+                };
+                const step = (dx: number) => {
+                    const result = moveBox({
+                        map,
+                        layers: "ground",
+                        box,
+                        dx: direction * dx,
+                        dy: 0.5,
+                        snap: 5,
+                        boxes: [block],
+                    });
+                    expect(result.x).toBe(box.x + direction * dx);
+                    expect(result.left || result.right).toBe(false);
+                    box.x = result.x;
+                    box.y = result.y;
+                    return result;
+                };
+                expect(step(4)).toMatchObject({ y: 16, ground: block });
+                expect(step(4)).toMatchObject({ y: 16, ground: block });
+                expect(step(-4)).toMatchObject({ y: 16, ground: block });
+                expect(step(-4)).toMatchObject({ y: 18, ground: "slope" });
+                expect(step(-4)).toMatchObject({ y: 22, ground: "slope" });
+            }
+        },
+    );
+
+    test("finishes climbing a half-height ramp onto a box", () => {
+        const map = asciiMap([".....", ".a...", "#####"]);
+        const block = { x: 80, y: 56, width: 32, height: 16 };
+        expect(move(map, [62, 27], [4, 0.5], { boxes: [block] })).toMatchObject(
+            {
+                x: 66,
+                y: 26,
+                ground: block,
+            },
+        );
+    });
+
+    test("can't climb onto a box when there's no room under the roof", () => {
+        const map = asciiMap([".....", "./...", "#####"]);
+        const block = { x: 80, y: 48, width: 32, height: 32 };
+        const roof = { x: 64, y: -14, width: 32, height: 8 };
+        expect(
+            move(map, [62, 12], [4, 0.5], { boxes: [block, roof] }),
+        ).toMatchObject({
+            x: 62,
+            y: 12,
+            right: true,
+            ground: "slope",
+        });
+    });
+
+    test("drops through a one-way box at the end of a ramp", () => {
+        const map = asciiMap([".....", "./...", "#####"]);
+        const block = { x: 80, y: 48, width: 32, height: 32, oneWay: true };
+        expect(
+            move(map, [62, 12], [4, 1], { boxes: [block], dropThrough: true }),
+        ).toMatchObject({
+            x: 66,
+            y: 13,
+            ground: null,
+        });
+    });
+
+    test.each([
+        [80, 49],
+        [81, 48],
+    ])(
+        "a small drop or gap at the crest doesn't trap the rider in a box at (%d, %d)",
+        (x, y) => {
+            const map = asciiMap([".....", "./...", "#####"]);
+            const block = { x, y, width: 32, height: 32 };
+            expect(
+                move(map, [62, 12], [4, 0.5], { boxes: [block], snap: 5 }),
+            ).toMatchObject({
+                x: 66,
+                y: y - 16 - SIZE.height / 2,
+                ground: block,
+            });
         },
     );
 

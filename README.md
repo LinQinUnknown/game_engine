@@ -971,7 +971,9 @@ Pass crates, lifts or other characters in `boxes`. Move the lowest one first. Gi
 - To follow a lift down, give the rider enough `snap` to reach it. If the lift drops 10 pixels, use `snap: 10` while standing on it. Leave out `snap` when jumping.
 - To carry the rider sideways, first call `moveBox()` for the rider with the lift's `dx` and `dy: 0`, then move the rider from that position. You can carry it down the same way with the lift's `dy` instead of using `snap`. Check that the rider's previous `ground` was the lift before carrying it.
 
-Read a tile with `map.getTile()` and change it with `map.setTile()`, which shows in the next frame. The custom properties of tiles, layers and objects are in their `properties`. An object's x/y is its center, like for an element.
+Read a tile with `map.getTile()` and change it with `map.setTile()`, which shows in the next frame. Both take an integer column and line. For fractional coordinates or positions outside the map, `getTile()` returns `null` and `setTile()` throws a `RangeError`. Use `map.getTileAt()` for positions in pixels.
+
+The custom properties of tiles, layers and objects are in their `properties`. An object's x/y is its center, like for an element.
 
 ### Limits
 
@@ -979,6 +981,7 @@ Read a tile with `map.getTile()` and change it with `map.setTile()`, which shows
 - A tileset in its own file has to be exported as JSON too. Pass it in `tileSets`, by the path the map has for it.
 - Animated tiles and collision shapes from Tiled's editor are left out, and so are the parallax and the tint of a layer. Set `parallax` on the `TileLayer`.
 - `moveBox()` throws an error for a layer with an offset. Leave it at 0 for the layers that stop things.
+- Use finite numbers for box positions and sizes, `dx`, `dy` and `snap`. `moveBox()` throws a `RangeError` for `NaN` or infinity.
 - `moveBox()` doesn't push a box out of a tile that it starts in. With its feet in the floor, it falls through.
 - A box that walks off the high side of a slope with nothing behind it ends up partly inside of the slope, and can only leave it the other way.
 - Polygons, polylines and ellipses only give their position and size. An object made from a tile has to be aligned at its bottom left, which is the default in Tiled.

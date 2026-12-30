@@ -4,7 +4,7 @@ import {
     watchInputs,
 } from "./browser_event.js";
 import { CollisionDetectionAlgorithm } from "./collision-detection/collision_detection.js";
-import type { Cleanup } from "./cleanup.js";
+import { Cleanup } from "./cleanup.js";
 import { Element } from "./element.js";
 import { EventDispatcher } from "./event_dispatcher.js";
 import * as Keyboard from "./keyboard.js";
@@ -752,20 +752,23 @@ export function _safeDestroy(element: Element) {
  * @internal
  */
 export function _flushDestroyed() {
-    const elements = TO_BE_DESTROYED.splice(0);
+    if (!TO_BE_DESTROYED.length) return;
 
-    detachTogether(elements);
+    const elements = TO_BE_DESTROYED.splice(0);
+    const cleanup = new Cleanup();
+    detachTogether(elements, cleanup);
 
     for (let a = elements.length - 1; a >= 0; a--) {
-        elements[a]._destroyNow();
+        cleanup.attempt(() => elements[a]._destroyNow());
     }
+    cleanup.finish();
 }
 
 /**
  * Take the elements out of their containers/canvas, the ones of each together (going through its children once,
  * instead of searching them for each element, which takes long when thousands of bullets leave the screen).
  */
-function detachTogether(elements: readonly Element[]) {
+function detachTogether(elements: readonly Element[], cleanup: Cleanup) {
     const parents = new Map<Container | Canvas, Set<Element>>();
 
     for (const element of elements) {
@@ -785,7 +788,7 @@ function detachTogether(elements: readonly Element[]) {
     }
 
     for (const [parent, children] of parents) {
-        parent._removeChildren(children);
+        cleanup.attempt(() => parent._removeChildren(children, cleanup));
     }
 }
 

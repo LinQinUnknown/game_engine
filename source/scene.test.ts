@@ -882,6 +882,44 @@ describe("an error", () => {
         expect(third.active).toBe(true);
     });
 
+    test("during deferred removal still finishes the batch before the next scene", async () => {
+        const report = vi
+            .spyOn(window, "reportError")
+            .mockImplementation(() => {});
+        const [first, second, child, sibling] = [box(), box(), box(), box()];
+        const group = new Game.Container({ children: [child, sibling] });
+        const finish = vi.spyOn(sibling, "_destroyNow");
+        class Detector extends Game.CheckAll {
+            override remove(element: Game.Element) {
+                super.remove(element);
+                if (element === first) throw new Error("removing first");
+                if (element === child) throw new Error("removing child");
+            }
+        }
+        const collision = new Detector();
+        await Game.init({ ...settings, collision });
+        const scene = new Test();
+        const next = new Test();
+        setScene(scene);
+        scene.addElement([first, second, group]);
+        scene.addToGameLoop(() => {
+            for (const item of [first, second, child, sibling]) item.destroy();
+            setScene(next);
+        });
+
+        expect(() => run(1)).toThrow("removing first");
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+            new Error("removing child"),
+        );
+        expect([...collision._elements]).toEqual([group]);
+        expect(onCanvas()).toEqual([group]);
+        expect(group.getAllChildren()).toEqual([]);
+        expect(finish).toHaveBeenCalledOnce();
+        run(1);
+        expect(next.active).toBe(true);
+        expect(collision._elements.size).toBe(0);
+    });
+
     test("in destroy() doesn't keep the others on the screen", () => {
         class Fragile extends Game.Rectangle {
             override destroy() {
@@ -1245,6 +1283,42 @@ test("initializing the game again still pauses the tweens of the scene's element
     run(5);
     expect(element.x).toBeCloseTo(50);
 });
+
+test.each(["canvas", "container"])(
+    "after another init, a failed addition to a %s leaves the element in its scene",
+    async (destination) => {
+        const item = box();
+        const scene = new Test((self) => self.addElement(item));
+        setScene(scene);
+        new Game.Tween(item).to({ x: 100 }, 1).start();
+        class Detector extends Game.CheckAll {
+            override add(element: Game.Element) {
+                super.add(element);
+                if (element === item) throw new Error("registration failed");
+            }
+        }
+        const collision = new Detector();
+        await Game.init({ ...settings, collision });
+        const group = new Game.Container();
+        scene.addElement(group);
+        scene.paused = true;
+
+        expect(() =>
+            destination === "canvas"
+                ? scene.addElement(item)
+                : group.addChild(item),
+        ).toThrow("registration failed");
+        expect(onCanvas()).toEqual([group]);
+        expect(group.getAllChildren()).toEqual([]);
+        expect([...collision._elements]).toEqual([group]);
+        run(1);
+        expect(item.x).toBe(0);
+        setScene(null);
+        run(1);
+        expect(item.isDestroyed()).toBe(true);
+        expect(item.x).toBe(0);
+    },
+);
 
 test("after initializing the game again, the game can add the scene's elements somewhere else", async () => {
     const [alone, inGroup, taken, back] = [box(), box(), box(), box()];

@@ -55,9 +55,9 @@ export interface TileMapArgs {
     tileWidth: number;
     tileHeight: number;
     /**
-     * The tilesets, each with the number of its first tile. The other tiles have the numbers after it. A number can
-     * have flags for a mirrored tile, like in Tiled: `0x80000000` (left to right), `0x40000000` (top to bottom) and
-     * `0x20000000` (diagonally).
+     * The tilesets, each with the number of its first tile. The other tiles have the numbers after it. A tile number
+     * is a 32-bit integer, signed or unsigned. It can have Tiled's flags for a mirrored tile, `0x80000000` (left to
+     * right), `0x40000000` (top to bottom) and `0x20000000` (diagonally).
      */
     tileSets: readonly { readonly first: number; readonly tileSet: TileSet }[];
     layers: readonly TileMapLayer[];
@@ -199,6 +199,8 @@ export class TileMap {
 
     private isInside(column: number, line: number) {
         return (
+            Number.isInteger(column) &&
+            Number.isInteger(line) &&
             column >= 0 &&
             column < this.columns &&
             line >= 0 &&
@@ -206,7 +208,7 @@ export class TileMap {
         );
     }
 
-    /** The tile in a position of a layer. `null` when it's empty, or outside of the map. */
+    /** The tile at a column and line. `null` for empty cells, non-integer coordinates or positions outside the map. */
     getTile(layer: string, column: number, line: number): Tile | null {
         const { data } = this.find(layer);
 
@@ -225,18 +227,14 @@ export class TileMap {
     /**
      * Change a tile. It's drawn, and collided with, from then on.
      *
-     * Throws a `RangeError` if it's outside of the map, or there's no tile with that number.
+     * Throws a `RangeError` for non-integer coordinates, positions outside the map or an unknown tile number.
      *
      * @param number The number of the tile (see `TileMapArgs.tileSets`), or 0 to leave it empty.
      */
     setTile(layer: string, column: number, line: number, number: number) {
         const { data } = this.find(layer);
 
-        if (
-            !Number.isInteger(column) ||
-            !Number.isInteger(line) ||
-            !this.isInside(column, line)
-        ) {
+        if (!this.isInside(column, line)) {
             throw new RangeError(
                 `The column ${column} and line ${line} aren't in the map.`,
             );
@@ -282,6 +280,15 @@ export class TileMap {
     }
 
     private makeTile(number: number): Tile | null {
+        // Check before masking off flags. A bitwise OR in game code can give a signed tile number.
+        if (
+            !Number.isInteger(number) ||
+            number < -0x80000000 ||
+            number > 0xffffffff
+        ) {
+            return null;
+        }
+
         const index = (number & ~FLAGS) >>> 0;
         const found = this.tileSets.find(
             ({ first, tileSet }) =>

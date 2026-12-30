@@ -37,8 +37,8 @@ have, or uses a `Grid` or an `ElementGrid`, check the
 
 ### Fixed
 
-- An error while one element is destroyed no longer keeps the rest of its container from being destroyed.
-- When your own collision algorithm throws an error in `add()`, the element is taken out of the canvas or the container again.
+- An error while one element is destroyed no longer keeps the rest of its container from being destroyed. If a collision algorithm throws in `remove()`, the game finishes removing the other elements destroyed in the same update before reporting the error.
+- When your own collision algorithm throws an error in `add()`, the element is taken out of the canvas or the container again. If another `Game.init()` had taken it off the canvas, its scene still pauses and destroys it.
 - `Grid` rejects fractional coordinates and `NaN` before moving anything, and `isInGrid()` returns `false` for them. Placing an element again in an `ElementGrid` frees its old cell in that grid and stops a slide that was still running.
 - In 2048, blocks merge in pairs from the edge you're moving toward. A blocked move leaves the board alone, and the game ends as soon as there are no moves left.
 - Closing Minesweeper's high scores leaves the board untouched. Flagged squares stay covered when clicked or when a neighboring blank opens up.

@@ -1,11 +1,11 @@
 import { drawDebug, type DebugOptions } from "./debug.js";
 import type { Camera } from "./camera.js";
-import { Cleanup } from "./cleanup.js";
-import { Element } from "./element.js";
+import type { Cleanup } from "./cleanup.js";
+import type { Element } from "./element.js";
 import { EventDispatcher } from "./event_dispatcher.js";
 import { _deferSceneChanges } from "./scene.js";
 import type { PointerData, PointerAction } from "./pointer.js";
-import { takeOut } from "./element_list.js";
+import { appendChild, takeOut } from "./element_list.js";
 import {
     _createRenderer,
     type FrameRenderer,
@@ -149,19 +149,7 @@ export class Canvas extends EventDispatcher {
 
         for (const element of elements) {
             element._checkCanBeAdded();
-            element._detachFromParent();
-
-            this._children.push(element);
-            element._parent_canvas = this;
-            try {
-                element.resetInterpolation(); // its position is in this canvas' space now
-                element._attach();
-            } catch (error) {
-                // A detector can fail after registering part of a container. Undo the insertion.
-                const cleanup = new Cleanup(error);
-                cleanup.attempt(() => this.removeChild(element));
-                cleanup.finish();
-            }
+            appendChild(this, this._children, element);
         }
     }
 
@@ -204,7 +192,7 @@ export class Canvas extends EventDispatcher {
      * in an update, at its end).
      * @internal
      */
-    _removeChildren(elements: ReadonlySet<Element>, cleanup?: Cleanup) {
+    _removeChildren(elements: ReadonlySet<Element>, cleanup: Cleanup) {
         for (const element of takeOut(this._children, elements)) {
             element._parent_canvas = element._owner_scene = null;
             element._detach(cleanup);

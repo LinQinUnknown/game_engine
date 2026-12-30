@@ -2,7 +2,7 @@ import { Clock } from "./clock.js";
 import { Cleanup } from "./cleanup.js";
 import { Element, ElementArgs } from "./element.js";
 import * as CollisionDetection from "./collision-detection/collision_detection.js";
-import { takeOut } from "./element_list.js";
+import { appendChild, takeOut } from "./element_list.js";
 import type { Renderer } from "./renderer/renderer.js";
 import * as Transform from "./transform.js";
 
@@ -121,22 +121,7 @@ export class Container extends Element {
                 );
             }
 
-            element._detachFromParent();
-
-            this._children.push(element);
-            element._container = this;
-            try {
-                element.resetInterpolation(); // its position is in this container's space now
-
-                if (this._attached) {
-                    element._attach();
-                }
-            } catch (error) {
-                // A detector can fail after registering part of it. Undo the insertion, like Canvas.addChild() does.
-                const cleanup = new Cleanup(error);
-                cleanup.attempt(() => this.removeChild(element));
-                cleanup.finish();
-            }
+            appendChild(this, this._children, element);
         }
 
         this._size_changed = true;
@@ -187,12 +172,12 @@ export class Container extends Element {
      * an update, at its end).
      * @internal
      */
-    _removeChildren(elements: ReadonlySet<Element>) {
+    _removeChildren(elements: ReadonlySet<Element>, cleanup: Cleanup) {
         const removed = takeOut(this._children, elements);
 
         for (const element of removed) {
             element._container = null;
-            element._detach();
+            element._detach(cleanup);
         }
 
         if (removed.length > 0) {

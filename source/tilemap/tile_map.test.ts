@@ -38,6 +38,44 @@ describe("TileMap", () => {
         expect(map.getTile("ground", 1, 0)?.collision).toBe("oneWay");
     });
 
+    test("fractional coordinates can't read or change another cell", () => {
+        const map = asciiMap([".#", ".."]);
+        // On a two-column map both positions would give the same index as (1, 0).
+        for (const [column, line] of [
+            [0, 0.5],
+            [0.5, 0.25],
+        ]) {
+            expect(map.getTile("ground", column, line)).toBeNull();
+            expect(() => map.setTile("ground", column, line, 0)).toThrow(
+                RangeError,
+            );
+        }
+        expect(map.getTile("ground", 1, 0)?.number).toBe(1);
+    });
+
+    test.each([1.9, 0x100000001, -0xffffffff])(
+        "refuses tile number %d before it can be truncated to 1",
+        (number) => {
+            expect(() => twoTileSets([number, 0])).toThrow(RangeError);
+            const map = twoTileSets([1, 2]);
+            expect(() => map.setTile("ground", 1, 0, number)).toThrow(
+                RangeError,
+            );
+            expect(map.getTile("ground", 1, 0)?.number).toBe(2);
+        },
+    );
+
+    test("accepts signed and unsigned tile numbers with flip flags", () => {
+        const signed = 1 | FLIP_X;
+        const map = twoTileSets([signed, signed >>> 0]);
+        for (const column of [0, 1]) {
+            expect(map.getTile("ground", column, 0)).toMatchObject({
+                id: 0,
+                flipX: true,
+            });
+        }
+    });
+
     test("converts between positions and tiles", () => {
         const map = asciiMap(["#.", ".#"]);
         expect(map.toGrid(63.9, 32)).toEqual({ column: 1, line: 1 });
