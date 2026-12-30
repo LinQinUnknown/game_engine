@@ -111,21 +111,26 @@ export class Container extends Element {
     addChild(...elements: Element[]): void;
     addChild(...elements: (Element | readonly Element[])[]) {
         const children = normalizeChildren(elements);
+        const cleanup = new Cleanup();
 
-        for (const element of children) {
-            element._checkCanBeAdded();
+        cleanup.attempt(() => {
+            for (const element of children) {
+                element._checkCanBeAdded();
 
-            if (element === this || this._hasAncestor(element)) {
-                throw new Error(
-                    "Can't add a container to itself, or to one of its children.",
-                );
+                if (element === this || this._hasAncestor(element)) {
+                    throw new Error(
+                        "Can't add a container to itself, or to one of its children.",
+                    );
+                }
+
+                appendChild(this, this._children, element);
             }
+        });
 
-            appendChild(this, this._children, element);
-        }
-
+        // also after an error, as the ones before it were added
         this._size_changed = true;
-        this._shapeChanged();
+        cleanup.attempt(() => this._shapeChanged());
+        cleanup.finish();
     }
 
     /**
@@ -144,6 +149,7 @@ export class Container extends Element {
     removeChild(...elements: Element[]): boolean;
     removeChild(...args: (Element | readonly Element[])[]) {
         const children = normalizeChildren(args);
+        const cleanup = new Cleanup();
         let removed = false;
 
         for (const element of children) {
@@ -155,14 +161,15 @@ export class Container extends Element {
 
             this._children.splice(index, 1);
             element._container = null;
-            element._detach();
+            element._detach(cleanup);
             removed = true;
         }
 
         if (removed) {
             this._size_changed = true;
-            this._shapeChanged();
+            cleanup.attempt(() => this._shapeChanged());
         }
+        cleanup.finish();
 
         return removed;
     }
@@ -192,14 +199,16 @@ export class Container extends Element {
      */
     removeAllChildren() {
         const children = this._children.splice(0);
+        const cleanup = new Cleanup();
 
         for (const element of children) {
             element._container = null;
-            element._detach();
+            element._detach(cleanup);
         }
 
         this._size_changed = true;
-        this._shapeChanged();
+        cleanup.attempt(() => this._shapeChanged());
+        cleanup.finish();
     }
 
     /**

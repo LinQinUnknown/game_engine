@@ -125,6 +125,46 @@ describe("Detaching elements (removeChild)", function () {
         expect(countCollisions(canvas, player, wall)).toBe(2);
     });
 
+    test.each(["removeChild", "removeAllChildren"] as const)(
+        "%s() takes out all of the children when the collision detection fails for one",
+        function (method) {
+            const { player, wall } = makePlayerAndWall();
+            const wide = new Rectangle({ width: 80, height: 10, color: "red" });
+            const container = new Container({ children: [wide, wall] });
+            canvas.addChild(player, container);
+            expect(container.width).toBe(95); // from -40 to 55
+
+            const remove = collision.remove.bind(collision);
+            vi.spyOn(collision, "remove").mockImplementation((element) => {
+                remove(element);
+                if (element === wide) throw new Error("not removed");
+            });
+            const updated = vi
+                .spyOn(collision, "update")
+                .mockImplementationOnce(() => {
+                    throw new Error("not updated");
+                });
+            const reportError = vi
+                .spyOn(window, "reportError")
+                .mockImplementation(() => {});
+
+            expect(() => container[method]([wide, wall])).toThrow(
+                "not removed",
+            );
+            expect(updated).toHaveBeenCalledExactlyOnceWith(container);
+            expect(reportError).toHaveBeenCalledExactlyOnceWith(
+                new Error("not updated"),
+            );
+            expect(container.getAllChildren()).toHaveLength(0);
+            expect(container.width).toBe(0);
+            expect([...collision._elements]).toEqual([player, container]);
+            expect(countCollisions(canvas, player, wall)).toBe(0);
+
+            container.addChild(wall);
+            expect(countCollisions(canvas, player, wall)).toBe(2);
+        },
+    );
+
     test("removeChild()/addChild()/Game.removeElement() work with the getAllChildren() array that they change", function () {
         const children = [makeRect(), makeRect(), makeRect(), makeRect()];
         const container = new Container({ children });
@@ -516,6 +556,32 @@ describe("Container", function () {
 
         expect(container.width).toBe(0);
         expect(calculate).toHaveBeenCalledTimes(3);
+    });
+
+    test("the size has the children that were added before one that can't be", function () {
+        const container = new Container({ children: makeRect() });
+        const reportError = vi
+            .spyOn(window, "reportError")
+            .mockImplementation(() => {});
+        const wide = new Rectangle({ width: 80, height: 10, color: "red" });
+        const destroyed = makeRect();
+        destroyed.destroy();
+        expect(container.width).toBe(10);
+        const updated = vi
+            .spyOn(collision, "update")
+            .mockImplementationOnce(() => {
+                throw new Error("not updated");
+            });
+
+        expect(() => container.addChild([wide, destroyed])).toThrow(
+            "destroyed",
+        );
+        expect(updated).toHaveBeenCalledExactlyOnceWith(container);
+        expect(reportError).toHaveBeenCalledExactlyOnceWith(
+            new Error("not updated"),
+        );
+        expect(container.getAllChildren()).toHaveLength(2);
+        expect(container.width).toBe(95); // from -40 to 55
     });
 
     test("the edges and the bounding box are the children's, and a size that's set is kept until they change", function () {
