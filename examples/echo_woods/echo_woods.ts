@@ -17,6 +17,13 @@ runOnLoad(async () => {
             <nav aria-label="Rooms"></nav>
         </header>
         <div class="room"></div>
+        <div class="touch">
+            <button type="button" data-action="left" aria-label="Left">◀</button>
+            <button type="button" data-action="right" aria-label="Right">▶</button>
+            <button type="button" data-action="rewind">Rewind</button>
+            <button type="button" data-action="down">Drop</button>
+            <button type="button" data-action="jump">Jump</button>
+        </div>
         <p class="help" role="status"></p>
         <footer>
             <span class="keys"></span>
@@ -78,6 +85,15 @@ runOnLoad(async () => {
     );
     type Action = Parameters<typeof input.isHeld>[0];
 
+    // They're only shown for touch, see the CSS.
+    const touch = window.matchMedia("(pointer: coarse)").matches;
+    for (const action of ["left", "right", "rewind", "down", "jump"] as const) {
+        const button = panel.querySelector<HTMLElement>(
+            `[data-action="${action}"]`,
+        );
+        if (button) input.bindButton(action, button);
+    }
+
     const label = (action: Action, index = 0) =>
         Game.Keyboard.getKeyLabel(input.getKeys(action)[index]);
     const rooms = await Promise.all(
@@ -88,7 +104,7 @@ runOnLoad(async () => {
             },
             {
                 name: "Hold",
-                help: `Stand on the plate for a while. Then hold ${label("rewind")}, let go, and run to the door.`,
+                help: `Stand on the plate for a while. Then hold ${touch ? "Rewind" : label("rewind")}, let go, and run to the door.`,
             },
             {
                 name: "Step up",
@@ -125,7 +141,7 @@ runOnLoad(async () => {
 
         return button;
     });
-    restart.textContent = `Restart (${label("restart")})`;
+    restart.textContent = touch ? "Restart" : `Restart (${label("restart")})`;
     restart.onclick = () => rooms[current].run.restart();
     // Otherwise Space clicks the button again instead of jumping.
     panel.addEventListener("click", ({ target }) => {
