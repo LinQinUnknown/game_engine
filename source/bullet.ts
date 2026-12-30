@@ -102,9 +102,11 @@ export class Bullet extends Container {
         if (!this._destroyed) {
             this.movement?.destroy();
             this.movement = null;
-            this.dispatchEvent("destroy", { element: this });
-
-            super.destroy();
+            try {
+                this.dispatchEvent("destroy", { element: this });
+            } finally {
+                super.destroy();
+            }
         }
     }
 

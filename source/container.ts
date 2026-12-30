@@ -1,4 +1,5 @@
 import { Clock } from "./clock.js";
+import { Cleanup } from "./cleanup.js";
 import { Element, ElementArgs } from "./element.js";
 import * as CollisionDetection from "./collision-detection/collision_detection.js";
 import { takeOut } from "./element_list.js";
@@ -207,9 +208,11 @@ export class Container extends Element {
      * of the frame (until then they're still in `getAllChildren()`).
      */
     destroyAllChildren() {
+        const cleanup = new Cleanup();
         for (const child of this._children.slice()) {
-            child.destroy();
+            cleanup.attempt(() => child.destroy());
         }
+        cleanup.finish();
     }
 
     /**
@@ -257,16 +260,18 @@ export class Container extends Element {
     }
 
     /** @internal */
-    override _detach() {
+    override _detach(cleanup?: Cleanup) {
         if (!this._attached) {
             return;
         }
 
-        super._detach();
+        const batch = cleanup ?? new Cleanup();
+        super._detach(batch);
 
         for (const child of this._children) {
-            child._detach();
+            child._detach(batch);
         }
+        if (!cleanup) batch.finish();
     }
 
     /**
@@ -330,9 +335,7 @@ export class Container extends Element {
         super.destroy();
 
         // the children are only taken out at the end of the frame (`_children` can't change while the logic is running)
-        for (const child of this._children.slice()) {
-            child.destroy();
-        }
+        this.destroyAllChildren();
     }
 
     /**
@@ -648,6 +651,8 @@ export class Container extends Element {
                 element._container === this &&
                 !element._destroyed
             ) {
+                // An earlier child, even in a nested container, can pause the scene.
+                if (this._isInPausedScene()) break;
                 element.logic(deltaTime);
             }
         }

@@ -38,11 +38,11 @@ class KeyState {
     readonly released = new Set<string>();
     readonly presses: Change[] = []; // keep the order of keyboard and gamepad presses
 
-    press(change: Change) {
+    press(change: Change, event?: KeyboardEvent) {
         if (change.pad === undefined) {
             if (this.held.has(change.code)) return false;
             this.held.add(change.code);
-            if (wasSeen()) return false;
+            if (event && event === SEEN) return false;
             this.pressed.add(change.code);
         }
         this.presses.push(change);
@@ -467,7 +467,7 @@ export class Input<Action extends string> extends Keyboard<Action> {
             button.setPointerCapture?.(event.pointerId);
             this.pointers.set(event.pointerId, { button, action });
             this._last_gamepad = undefined;
-            this.press(action);
+            if (event !== SEEN) this.press(action);
         };
         const up = (event: PointerEvent) => {
             if (this.pointers.get(event.pointerId)?.button !== button) return;
@@ -476,7 +476,7 @@ export class Input<Action extends string> extends Keyboard<Action> {
         };
         const click = (event: MouseEvent) => {
             // Keyboard and assistive technology clicks have no preceding pointerdown.
-            if (event.detail !== 0) return;
+            if (event.detail !== 0 || event === SEEN) return;
             this.press(action);
             this.releases.add(action);
         };
@@ -545,7 +545,6 @@ export class Input<Action extends string> extends Keyboard<Action> {
     }
 
     private press(action: Action) {
-        if (wasSeen()) return;
         this.presses.push(action);
         this.buffer.press(action);
     }
@@ -674,13 +673,14 @@ function onKeyDown(event: KeyboardEvent) {
     REPORTED_KEYS.set(event.code, event.key.toLowerCase());
     // A late repeat restores only the shared hold. Each controller decides whether a real press is new.
     if (event.repeat) SHARED.held.add(event.code);
-    else press({ code: event.code });
+    else press({ code: event.code }, event);
 }
 
-function press(change: Change) {
-    const sharedPress = SHARED.press(change);
+function press(change: Change, event?: KeyboardEvent) {
+    const sharedPress = SHARED.press(change, event);
     for (const keyboard of ALL_KEYBOARDS) {
-        const pressed = keyboard._freshKeys?.press(change) ?? sharedPress;
+        const pressed =
+            keyboard._freshKeys?.press(change, event) ?? sharedPress;
         if (pressed && keyboard instanceof Input) keyboard._pressKey(change);
     }
 }
@@ -885,11 +885,6 @@ export function _dropPresses(event: Event | undefined) {
     for (const keyboard of ALL_KEYBOARDS) {
         if (keyboard instanceof Input) keyboard._dropPresses();
     }
-}
-
-// Whether the event that's being dispatched already led to the current scene.
-function wasSeen() {
-    return SEEN !== undefined && globalThis.event === SEEN;
 }
 
 /**

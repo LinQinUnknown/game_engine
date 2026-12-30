@@ -21,6 +21,8 @@
  * Examples -- `game_menu`, `game_of_life`, `message`, `minesweeper`, `tower_defense`
  */
 
+import { trackEvent } from "./browser_event.js";
+
 let PRE_TEXT_COUNT = 0; // to give each pre text its own id (the controls are labelled by it)
 
 function normalizeChildren(args: (HtmlElement | HtmlElement[])[]) {
@@ -358,17 +360,13 @@ export class Button extends Value {
     constructor(args: ButtonArgs) {
         super(args);
 
-        if (typeof args.click_ref === "undefined") {
-            this.click_ref = (event: MouseEvent) => {
-                if (args.callback) {
-                    args.callback(this);
-                }
-
-                event.stopPropagation();
-            };
-        } else {
-            this.click_ref = args.click_ref;
-        }
+        this.click_ref = trackEvent(
+            args.click_ref ??
+                ((event: MouseEvent) => {
+                    args.callback?.(this);
+                    event.stopPropagation();
+                }),
+        );
 
         // .container only available after super()
         this.container.classList.add("Game-Button");
@@ -561,7 +559,7 @@ export class MultipleOptions extends HtmlElement {
     constructor(args: MultipleOptionsArgs) {
         super(args);
 
-        this.click_ref = (event: MouseEvent) => {
+        this.click_ref = trackEvent((event: MouseEvent) => {
             const element = event.currentTarget as HTMLButtonElement;
 
             if (element === this.selected) {
@@ -575,7 +573,7 @@ export class MultipleOptions extends HtmlElement {
             if (args.callback) {
                 args.callback(this, position, element);
             }
-        };
+        });
 
         // .container only available after super()
         this.elements = [];
@@ -686,7 +684,7 @@ export interface RangeArgs extends HtmlElementArgs {
     max: number;
     value: number;
     step?: number;
-    /** Format the displayed value, including while dragging. Defaults to the step's decimal places. */
+    /** Format the displayed value, including while dragging. The default keeps enough decimals for the step and minimum. */
     format?: (value: number) => string;
     /** Called while the slider moves. The second argument is the live value, before the change is committed. */
     onInput?: (button: Range, value: number) => void;
@@ -712,42 +710,31 @@ export class Range extends HtmlElement {
 
         const step = args.step ?? 1;
 
-        if (typeof args.step === "undefined") {
-            this.number_of_decimals = 0;
-        } else {
-            // find the number of decimals cases
-            const split = args.step.toString().split(".");
+        // The browser counts steps from the minimum, which can itself be fractional.
+        this.number_of_decimals = Math.max(decimals(step), decimals(args.min));
 
-            if (split.length > 1) {
-                this.number_of_decimals = split[1].length;
-            } else {
-                this.number_of_decimals = 0;
-            }
-        }
-
-        this.change_ref = (event) => {
+        this.change_ref = trackEvent((event) => {
             const target = event.target as HTMLInputElement;
 
-            this.setValue(parseFloat(target.value));
+            this.setValue(target.valueAsNumber);
 
             if (args.onChange) {
                 args.onChange(this);
             }
-        };
-        this.input_ref = (event) => {
+        });
+        this.input_ref = trackEvent((event) => {
             const target = event.target as HTMLInputElement;
-            const value = parseFloat(target.value);
+            const value = target.valueAsNumber;
 
             this._showValue(value);
             args.onInput?.(this, value);
-        };
+        });
 
         // .container only available after super()
         this.input = document.createElement("input");
         this.input.type = "range";
         this.input.min = args.min.toString();
         this.input.max = args.max.toString();
-        this.input.value = args.value.toString();
         this.input.step = step.toString();
         this._labelWithPreText(this.input);
 
@@ -765,21 +752,23 @@ export class Range extends HtmlElement {
      * @param value New value to be set.
      */
     setValue(value: number) {
-        if (value === this.current_value) {
+        if (
+            value === this.current_value &&
+            this.input?.valueAsNumber === value
+        ) {
             return;
         }
 
-        const valueStr = value.toFixed(this.number_of_decimals);
-
-        this.current_value = value;
-
         if (this.input) {
-            this.input.value = valueStr;
+            this.input.value = String(value);
+            // Use the value the thumb actually reached, including clamping to the range.
+            value = this.input.valueAsNumber;
         }
-        this._showValue(value, valueStr);
+        this.current_value = value;
+        this._showValue(value);
     }
 
-    protected _showValue(value: number, defaultText?: string) {
+    protected _showValue(value: number) {
         if (!this.value) {
             return;
         }
@@ -791,7 +780,9 @@ export class Range extends HtmlElement {
             this.input?.setAttribute("aria-valuetext", text);
         } else {
             this.value.textContent =
-                defaultText ?? value.toFixed(this.number_of_decimals);
+                this.number_of_decimals <= 100
+                    ? value.toFixed(this.number_of_decimals)
+                    : String(value);
         }
     }
 
@@ -857,6 +848,11 @@ export class Range extends HtmlElement {
     }
 }
 
+function decimals(value: number) {
+    const [base, exponent = "0"] = String(value).split("e");
+    return Math.max(0, (base.split(".")[1]?.length ?? 0) - Number(exponent));
+}
+
 export interface TextArgs extends HtmlElementArgs {
     placeholder?: string; // placeholder text, that shows when the input has no text
     callback?: (button: Text) => any; // to be called when the 'enter' key is pressed (and the input is on focus), or through an optional button
@@ -897,7 +893,7 @@ export class Text extends HtmlElement {
 
         // setup the callback function
         if (typeof args.callback !== "undefined") {
-            this.key_ref = (event: KeyboardEvent) => {
+            this.key_ref = trackEvent((event: KeyboardEvent) => {
                 // not the Enter that picks a word in an input method (for Chinese or Japanese, for example), which is
                 // still composing on its `keydown` (or has the `keyCode` 229, in Safari), nor its auto-repeat
                 if (
@@ -911,7 +907,7 @@ export class Text extends HtmlElement {
                     event.preventDefault();
                     args.callback?.(this);
                 }
-            };
+            });
         }
 
         // add a button if needed

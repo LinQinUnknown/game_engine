@@ -37,10 +37,11 @@ export async function prepareTileSet(
     const { name, tileWidth, tileHeight, count, columns } = tileSet;
     const last = tileSet.getSource(count - 1);
     const right = tileSet.getSource(Math.min(count, columns) - 1).x + tileWidth;
+    const { naturalWidth, naturalHeight } = image;
 
-    if (image.width < right || image.height < last.y + tileHeight) {
+    if (naturalWidth < right || naturalHeight < last.y + tileHeight) {
         throw new RangeError(
-            `The image of the tileset "${name}" is ${image.width}×${image.height} pixels. Its ${count} tiles need ${right}×${last.y + tileHeight}.`,
+            `The image of the tileset "${name}" is ${naturalWidth}×${naturalHeight} pixels. Its ${count} tiles need ${right}×${last.y + tileHeight}.`,
         );
     }
 

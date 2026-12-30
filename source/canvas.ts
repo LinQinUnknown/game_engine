@@ -1,7 +1,9 @@
 import { drawDebug, type DebugOptions } from "./debug.js";
 import type { Camera } from "./camera.js";
+import { Cleanup } from "./cleanup.js";
 import { Element } from "./element.js";
 import { EventDispatcher } from "./event_dispatcher.js";
+import { _deferSceneChanges } from "./scene.js";
 import type { PointerData, PointerAction } from "./pointer.js";
 import { takeOut } from "./element_list.js";
 import {
@@ -151,8 +153,15 @@ export class Canvas extends EventDispatcher {
 
             this._children.push(element);
             element._parent_canvas = this;
-            element.resetInterpolation(); // its position is in this canvas' space now
-            element._attach();
+            try {
+                element.resetInterpolation(); // its position is in this canvas' space now
+                element._attach();
+            } catch (error) {
+                // A detector can fail after registering part of a container. Undo the insertion.
+                const cleanup = new Cleanup(error);
+                cleanup.attempt(() => this.removeChild(element));
+                cleanup.finish();
+            }
         }
     }
 
@@ -195,10 +204,10 @@ export class Canvas extends EventDispatcher {
      * in an update, at its end).
      * @internal
      */
-    _removeChildren(elements: ReadonlySet<Element>) {
+    _removeChildren(elements: ReadonlySet<Element>, cleanup?: Cleanup) {
         for (const element of takeOut(this._children, elements)) {
             element._parent_canvas = element._scene = null;
-            element._detach();
+            element._detach(cleanup);
         }
     }
 
@@ -321,6 +330,10 @@ export class Canvas extends EventDispatcher {
      * Set `updateOnLoop = false` to keep a manually drawn frame until the next call.
      */
     draw(afterChildren?: (renderer: Required<Renderer>) => void) {
+        _deferSceneChanges(() => this._drawFrame(afterChildren));
+    }
+
+    private _drawFrame(afterChildren?: (renderer: Required<Renderer>) => void) {
         if (this._drawing) {
             throw new Error("This canvas is already drawing a frame.");
         }

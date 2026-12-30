@@ -133,6 +133,22 @@ describe("rewinding", () => {
         expect(play(run, IDLE, 600).echo).toEqual(player.slice(400));
     });
 
+    test("forgets unreachable keys and can still branch, rewind and restart", () => {
+        const run = makeRun(LONG, 100);
+        for (let step = 0; step < 3600; step++) run.update(IDLE, false);
+        expect(run["keys"]).toHaveLength(600);
+        const { player } = play(run, wander, 120);
+        rewind(run, 80);
+        play(run, LEFT, 10);
+        rewind(run, 50);
+        expect(play(run, IDLE, 120).echo).toEqual(player);
+        run.restart();
+        expect(run["keys"]).toHaveLength(0);
+        const next = play(run, RIGHT, 60);
+        rewind(run, 60);
+        expect(play(run, IDLE, 60).echo).toEqual(next.player);
+    });
+
     test("counts how often the key was used", () => {
         const run = makeRun(LONG, 100);
         play(run, RIGHT, 100);

@@ -36,7 +36,8 @@ export class Run {
         RoomState,
         RoomEvent[]
     >;
-    private keys: Keys[] = []; // the player's, by step
+    private keys: Keys[] = []; // the player's, from the oldest step still on the timeline
+    private keysStart = 0;
     private echo: Recording | null = null;
     private last: { at: number; undone: readonly Keys[] } | null = null; // the last release of the key
     private from: number | null = null; // where the rewind with the key began
@@ -96,7 +97,11 @@ export class Run {
             echo?.keys[position - echo.start] ?? IDLE,
         ]);
 
-        this.keys.length = position;
+        if (timeline.start > this.keysStart) {
+            this.keys.splice(0, timeline.start - this.keysStart);
+            this.keysStart = timeline.start;
+        }
+        this.keys.length = position - this.keysStart;
         this.keys.push(pressed.keys);
         this.falling = events.includes("fall");
 
@@ -108,6 +113,7 @@ export class Run {
         this.room.setState(this.first);
         this.timeline = this.makeTimeline();
         this.keys = [];
+        this.keysStart = 0;
         this.echo = null;
         this.last = null;
         this.from = null;
@@ -142,9 +148,17 @@ export class Run {
         for (const name of names) this.blocked.add(name);
     }
 
+    /** The keys from here to a step that was just undone. */
+    private undoneKeys(end: number) {
+        return this.keys.slice(
+            this.timeline.position - this.keysStart,
+            end - this.keysStart,
+        );
+    }
+
     /** Decide what becomes the echo, after a rewind with the key that began at a step. */
     private release(from: number) {
-        const { last, keys } = this;
+        const { last } = this;
         const { position } = this.timeline;
         const goesOn = last !== null && from - last.at < SHORT;
 
@@ -155,8 +169,8 @@ export class Run {
         if (goesOn && position >= last.at) return;
 
         const undone = goesOn
-            ? [...keys.slice(position, last.at), ...last.undone]
-            : keys.slice(position, from);
+            ? [...this.undoneKeys(last.at), ...last.undone]
+            : this.undoneKeys(from);
 
         this.last = { at: position, undone };
 
@@ -167,13 +181,13 @@ export class Run {
 
     /** Going back past the step where the echo appeared removes it. Put it back, with a recording that starts here. */
     private keepEcho() {
-        const { echo, keys } = this;
+        const { echo } = this;
         const { position } = this.timeline;
 
         if (echo && position < echo.start) {
             this.place({
                 start: position,
-                keys: [...keys.slice(position, echo.start), ...echo.keys],
+                keys: [...this.undoneKeys(echo.start), ...echo.keys],
             });
         }
     }

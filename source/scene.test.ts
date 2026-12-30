@@ -4,15 +4,16 @@ import * as Game from "./index";
 import { advanceFrame, resetGame, stubCanvasContext } from "./testing";
 
 const { Scene, setScene, getScene } = Game;
+const settings = {
+    container: document.body,
+    width: 100,
+    height: 100,
+    startPaused: true,
+};
 
 beforeEach(async () => {
     stubCanvasContext();
-    await Game.init({
-        container: document.body,
-        width: 100,
-        height: 100,
-        startPaused: true,
-    });
+    await Game.init(settings);
 });
 
 afterEach(() => {
@@ -103,6 +104,48 @@ describe("changing the scene", () => {
         expect(order).toEqual(["still here", "logic"]);
         expect(getScene()).toBe(next);
         expect(onCanvas()).toHaveLength(1);
+    });
+
+    test("during drawing waits until all the children on all the canvases have drawn", () => {
+        const layer = Game.addCanvas(
+            new Game.Canvas({ width: 100, height: 100 }),
+        );
+        const order: string[] = [];
+        const first = new Test();
+        const next = new Test(() => order.push("enter"));
+        const [panel, sibling, top] = [box(), box(), box()];
+        panel.drawElement = () => {
+            setScene(next);
+            expect(getScene()).toBe(first);
+        };
+        sibling.drawElement = () => order.push("sibling");
+        top.drawElement = () => order.push("top");
+        setScene(first);
+        first.addElement([panel, sibling]);
+        first.addElement(top, layer);
+        run(1);
+        expect(order).toEqual(["sibling", "top", "enter"]);
+        expect(getScene()).toBe(next);
+        expect(onCanvas()).toEqual([]);
+    });
+
+    test("waits for a manual drawing pass too, and recovers from a drawing error", () => {
+        const canvas = Game.getCanvas();
+        const first = new Test();
+        const next = new Test();
+        const panel = box();
+        panel.drawElement = () => setScene(next);
+        setScene(first);
+        first.addElement([panel, box()]);
+        canvas.draw(() => expect(getScene()).toBe(first));
+        expect(getScene()).toBe(next);
+        expect(() =>
+            canvas.draw(() => {
+                throw new Error("drawing failed");
+            }),
+        ).toThrow("drawing failed");
+        setScene(null);
+        expect(getScene()).toBeNull();
     });
 
     test("in the last call of an update wins", () => {
@@ -505,6 +548,35 @@ describe("what belongs to a scene", () => {
         expect(onCanvas()).toEqual([last]);
     });
 
+    test("a failed collision registration rolls back even a partly attached container", async () => {
+        const child = box();
+        const group = new Game.Container({ children: [box(), child, box()] });
+        class Detector extends Game.CheckAll {
+            fail = true;
+            override add(element: Game.Element) {
+                super.add(element);
+                if (this.fail && element === child)
+                    throw new Error("registration failed");
+            }
+        }
+        const collision = new Detector();
+        await Game.init({ ...settings, collision });
+        const first = new Test();
+        setScene(first);
+        const earlier = box();
+        expect(() => first.addElement([earlier, group])).toThrow(
+            "registration failed",
+        );
+        expect(onCanvas()).toEqual([earlier]);
+        expect([...collision._elements]).toEqual([earlier]);
+        setScene(new Test());
+        expect(onCanvas()).toEqual([]);
+        expect(collision._elements.size).toBe(0);
+        collision.fail = false;
+        Game.addElement(group);
+        expect(collision._elements.size).toBe(4);
+    });
+
     test("callbacks with a delay, and ones that are called once", () => {
         const often = vi.fn();
         const once = vi.fn();
@@ -654,6 +726,48 @@ describe("an error", () => {
         expect(reportError.mock.calls).toEqual([[second], [third]]);
     });
 
+    test("in collision removal leaves no siblings behind and doesn't block later changes", async () => {
+        const report = vi
+            .spyOn(window, "reportError")
+            .mockImplementation(() => {});
+        const child = box();
+        const sibling = box();
+        const group = new Game.Container({ children: [child, sibling] });
+        const other = box();
+        const onTop = box();
+        class Detector extends Game.CheckAll {
+            override remove(element: Game.Element) {
+                super.remove(element);
+                if (element === group) throw new Error("removing group");
+                if (element === child) throw new Error("removing child");
+            }
+        }
+        const collision = new Detector();
+        await Game.init({ ...settings, collision });
+        const layer = new Game.Canvas({ width: 100, height: 100 });
+        const id = Game.addCanvas(layer);
+        const first = new Test();
+        setScene(first);
+        first.addElement([group, other]);
+        first.addElement(onTop, id);
+        const second = new Test();
+        expect(() => setScene(second)).toThrow("removing group");
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+            new Error("removing child"),
+        );
+        expect(second.active).toBe(true);
+        expect(onCanvas()).toEqual([]);
+        expect(layer.getAllChildren()).toEqual([]);
+        expect(collision._elements.size).toBe(0);
+        for (const element of [group, child, sibling, other, onTop]) {
+            expect(element.isDestroyed()).toBe(true);
+        }
+        const third = new Test();
+        setScene(third);
+        run(1);
+        expect(third.active).toBe(true);
+    });
+
     test("in destroy() doesn't keep the others on the screen", () => {
         class Fragile extends Game.Rectangle {
             override destroy() {
@@ -664,12 +778,17 @@ describe("an error", () => {
         const layer = new Game.Canvas({ width: 100, height: 100 });
         const id = Game.addCanvas(layer);
         const late = vi.fn();
-        const others = [box(), box(), box()];
+        const others = [box(), box(), box(), box()];
         setScene(
             new Test((scene) => {
                 scene.addElement([
                     others[0],
-                    new Fragile({ width: 1, height: 1, color: "red" }),
+                    new Game.Container({
+                        children: [
+                            new Fragile({ width: 1, height: 1, color: "red" }),
+                            others[3],
+                        ],
+                    }),
                     others[1],
                 ]);
                 scene.addElement(others[2], id);
@@ -686,6 +805,21 @@ describe("an error", () => {
         expect(layer.getAllChildren()).toEqual([]);
         expect(others.every((one) => one.isDestroyed())).toBe(true);
         expect(late).not.toHaveBeenCalled();
+    });
+
+    test("in a bullet's destroy listener doesn't leave its children's tweens running", () => {
+        const child = box();
+        const bullet = new Game.Bullet({ movementSpeed: 1, children: child });
+        const late = vi.fn();
+        bullet.addEventListener("destroy", () => {
+            throw new Error("destroy listener");
+        });
+        setScene(new Test((scene) => scene.addElement(bullet)));
+        new Game.Tween(child).wait(0.1).call(late).start();
+        expect(() => setScene(new Test())).toThrow("destroy listener");
+        run(1);
+        expect(late).not.toHaveBeenCalled();
+        expect(child.isDestroyed()).toBe(true);
     });
 
     test("in an update doesn't keep the scene from changing right away", () => {
@@ -780,6 +914,32 @@ describe("paused", () => {
         setScene(scene);
         run(1);
         expect(element.logic).not.toHaveBeenCalled();
+    });
+
+    test("pausing in child logic stops later siblings at every level of the scene", () => {
+        const scene = new Test();
+        const [sibling, pausing, outer, outside] = [box(), box(), box(), box()];
+        for (const child of [sibling, pausing, outer, outside])
+            child.logicEnabled = true;
+        const logic = vi.fn();
+        const globalLogic = vi.fn();
+        sibling.logic = outer.logic = logic;
+        outside.logic = globalLogic;
+        pausing.logic = () => {
+            scene.paused = true;
+        };
+        const nested = new Game.Container({ children: [sibling, pausing] });
+        Game.addElement(outside);
+        setScene(scene);
+        scene.addElement(new Game.Container({ children: [outer, nested] }));
+        run(1);
+        expect(scene.paused).toBe(true);
+        expect(logic).not.toHaveBeenCalled();
+        expect(globalLogic).toHaveBeenCalledTimes(1);
+        pausing.logicEnabled = false;
+        scene.paused = false;
+        run(1);
+        expect(logic).toHaveBeenCalledTimes(2);
     });
 
     test("stops collision events, and listeners still work", () => {

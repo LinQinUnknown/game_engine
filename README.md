@@ -753,7 +753,11 @@ What you add with `Game.addElement()` or `Game.addToGameLoop()` stays when the s
 
 Set `scene.paused = true` to stop its callbacks, and the logic, tweens and `collision` events of its elements. They go on from the same point. The scene is still drawn and still listens, so a key can resume it. To resume with a gamepad, add a callback with `whilePaused: true`. Sounds, the camera and everything outside of the scene go on, and so does the `timeout` of a `Game.Text`.
 
-When you change the scene in a callback, a tween, `logic()` or a collision, it happens at the end of that update. In `enter()`, `exit()` and `onExit()` it waits for the change under way, and anywhere else it happens right away. The key press or click that led to a scene isn't for it, so the Space that starts a level doesn't also make the player jump. What follows from the same press does reach the scene: a `keyup`, or the `click` after a `pointerdown`. To start a level over, call `Game.setScene()` with a new one. After an `await` in `enter()`, check `this.active`: the player may have left the scene, and adding to it throws an error then.
+When you change the scene in a game loop callback, a tween, `logic()` or a collision, it happens at the end of that update. During drawing, all canvases finish the frame before the scene changes. This also applies when you call `canvas.draw()` yourself. In `enter()`, `exit()` and `onExit()` it waits for the change under way. Anywhere else it happens right away.
+
+The key press or click that led to a scene isn't for it, so the Space that starts a level doesn't also make the player jump. For a button inside a shadow root, use `scene.listen()` so the engine can identify the click. Later events from the same press still reach the new scene, including a `keyup` or the `click` after a `pointerdown`.
+
+To start a level over, call `Game.setScene()` with a new one. After an `await` in `enter()`, check `this.active` before adding anything. The player may have left the scene.
 
 [Snake](examples/snake/scenes.ts) has a start, a pause and an end. In [Echo Woods](examples/echo_woods/scene.ts), each room is a scene.
 
@@ -1424,7 +1428,7 @@ The HTML helpers (`Game.Html`) work from the keyboard and with screen readers:
 - The buttons are `<button>` elements: the player can go to them with Tab and click them with Enter and Space, and screen readers announce them. An inactive element (`setActive(false)`) is disabled.
 - The `preText` names a control for screen readers, so give one to a `Boolean` (a switch), a `MultipleOptions` (a group of buttons, the selected one pressed) and the inputs of a `Range` and a `Text`.
 - To preview a slider while dragging, use `Range` with `onInput: (slider, value) => preview(value)`. The label shows the live value. When the player commits the change, `getValue()` updates and `onChange` runs. See `dungeon` for an example.
-- To show numbers in the player's language, pass a `format` function to `Range` or `Value`, e.g. `format: new Intl.NumberFormat("de", { minimumFractionDigits: 2 }).format` to show `1.5` as `1,50`. The slider uses the same text for screen readers. `getValue()` and the callbacks still give you the original numbers.
+- To show numbers in the player's language, pass a `format` function to `Range` or `Value`, e.g. `format: new Intl.NumberFormat("de", { minimumFractionDigits: 2 }).format` to show `1.5` as `1,50`. The slider uses the same text for screen readers. `getValue()` and the callbacks still give you numbers. A slider counts steps from `min`, so with `min: 0.5` and `step: 1` the values are 0.5, 1.5, 2.5 and so on. If you set a value outside the range, the label and `getValue()` follow the position the browser allows.
 - `Game.Keyboard` leaves Enter and Space to a button that the player went to with Tab (but not to one that was clicked), and the keys that go to a dialog to it. Take the focus away from a button that starts the game (hide the menu, or call its `blur()`), or they keep clicking it.
 - The colors of the CSS are easy to read on its backgrounds (a contrast of 4.5:1 at least), the selected option isn't told apart by its color only, and the buttons are at least 24px tall.
 

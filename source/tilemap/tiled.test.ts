@@ -127,6 +127,24 @@ describe("parseTiledMap()", () => {
         layers: [{ ...ground, ...change }],
     });
 
+    test("ignores a leftover hexagonal rotation flag and keeps the orthogonal flips", () => {
+        const result = parseTiledMap(
+            withLayer({ data: [0x10000001, 0x90000003, 0, 0, 0, 0, 0, 0] }),
+        );
+        expect(result.getTile("ground", 0, 0)).toMatchObject({
+            id: 0,
+            collision: "solid",
+            flipX: false,
+            flipY: false,
+            flipDiagonal: false,
+        });
+        expect(result.getTile("ground", 1, 0)).toMatchObject({
+            id: 2,
+            flipX: true,
+            collision: { left: 0.5, right: 0 },
+        });
+    });
+
     test.each<[string, unknown, RegExp]>([
         ["an infinite map", { ...embedded, infinite: true }, /Infinite/],
         [

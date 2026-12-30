@@ -67,7 +67,8 @@ export interface TileMapArgs {
 const FLIP_X = 0x80000000;
 const FLIP_Y = 0x40000000;
 const FLIP_DIAGONAL = 0x20000000;
-const FLAGS = FLIP_X | FLIP_Y | FLIP_DIAGONAL;
+// Tiled can leave the hexagonal rotation flag set after switching to an orthogonal map.
+const FLAGS = FLIP_X | FLIP_Y | FLIP_DIAGONAL | 0x10000000;
 
 const NO_PROPERTIES: TileProperties = Object.freeze({});
 

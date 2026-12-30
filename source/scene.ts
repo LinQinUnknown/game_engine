@@ -1,3 +1,5 @@
+import { currentEvent, trackEvent } from "./browser_event.js";
+import { Cleanup } from "./cleanup.js";
 import type { Element } from "./element.js";
 import { EventDispatcher } from "./event_dispatcher.js";
 import * as Game from "./game.js";
@@ -12,9 +14,10 @@ export interface SceneLoopOptions extends Game.GameLoopOptions {
 export type SceneListenOptions = Omit<AddEventListenerOptions, "signal">;
 
 let current: Scene | null = null;
-let next: Scene | null | undefined; // `undefined` when there's nothing to change to
+let next: { scene: Scene | null; cause: Event | undefined } | undefined;
 let changing = false;
 let closing = false; // while the game is reset, no other scene starts
+let deferred = 0; // a frame can include several canvases, and a canvas can draw another one
 
 /**
  * One screen of a game: a menu, a level, "game over". What's added through the scene is removed when the game goes to
@@ -145,13 +148,15 @@ export class Scene {
             }
         };
         // its own function, so that it doesn't take away the same listener added by something else
-        const call = (event: any) => {
+        const receive = (event: any) => {
             // the pointer events of the engine have the browser's one inside
             if (this._isCause(event) || this._isCause(event?.event)) return;
             if (once) remove();
             listener(event);
         };
 
+        const call =
+            target instanceof EventDispatcher ? receive : trackEvent(receive);
         if (target instanceof EventDispatcher) {
             target.addEventListener(type, call);
         } else {
@@ -181,8 +186,8 @@ export class Scene {
     }
 
     /** @internal */
-    _start() {
-        this._cause = globalThis.event;
+    _start(cause: Event | undefined) {
+        this._cause = cause;
         this.paused = false;
         this._active = true;
         this.enter();
@@ -192,23 +197,16 @@ export class Scene {
      * Clean everything up, even when a part of it fails.
      * @internal
      */
-    _end(errors: unknown[]) {
-        const attempt = (callback: () => void) => {
-            try {
-                callback();
-            } catch (error) {
-                errors.push(error);
-            }
-        };
-
-        attempt(() => this.exit());
+    _end(cleanup: Cleanup) {
+        cleanup.attempt(() => this.exit());
 
         for (let exit = this._exits.pop(); exit; exit = this._exits.pop()) {
-            attempt(exit);
+            cleanup.attempt(exit);
         }
 
         this._active = false;
-        Game._removeScene(this, attempt);
+        this._cause = undefined;
+        Game._removeScene(this, cleanup);
     }
 }
 
@@ -217,8 +215,8 @@ export class Scene {
  * a new one: the same object is entered again, but the elements that it keeps in its fields were destroyed.
  *
  * In the game's logic (a callback, a tween, `logic()`, a collision) it happens at the end of the update, so the code
- * after it still runs in the old scene. In `enter()`, `exit()` and `onExit()` it waits for the change under way.
- * Anywhere else it happens right away.
+ * after it still runs in the old scene. While drawing it waits until the frame is complete. In `enter()`, `exit()`
+ * and `onExit()` it waits for the change under way. Anywhere else it happens right away.
  *
  * The key press or click that led to a scene isn't for it: its listeners, its elements and the `Keyboard` skip it. A
  * key that's still down counts as held, and later events of the same press (`keyup`, or `click` after `pointerdown`) do
@@ -228,12 +226,12 @@ export class Scene {
  * others are reported with `reportError()`.
  */
 export function setScene(scene: Scene | null) {
-    next = closing ? null : scene;
+    next = { scene: closing ? null : scene, cause: currentEvent() };
 
-    if (!Game._isUpdating()) {
+    if (closing || !deferred) {
         // what's destroyed on the way isn't drawn with the next scene
         queueMicrotask(Game._flushDestroyed);
-        _changeScene();
+        changeScene();
     }
 }
 
@@ -257,44 +255,46 @@ export function _closeScene() {
 }
 
 /**
- * Go to the scene that was asked for, if any. An error doesn't keep the game in between two scenes.
+ * Keep one scene throughout an update or a drawing pass, including nested calls to Canvas.draw().
  * @internal
  */
-export function _changeScene() {
-    if (changing) return;
+export function _deferSceneChanges(run: () => void) {
+    deferred++;
+    try {
+        run();
+    } finally {
+        deferred--;
+    }
 
-    const errors: unknown[] = [];
-    changing = true;
-
-    while (next !== undefined) {
-        const scene: Scene | null = next;
-        next = undefined;
-
-        current?._end(errors);
-        current = scene;
-        _dropPresses(globalThis.event);
-
+    if (!deferred && !changing && next !== undefined) {
         try {
-            scene?._start();
-        } catch (error) {
-            errors.push(error);
+            changeScene();
+        } finally {
+            Game._flushDestroyed();
         }
     }
-
-    changing = false;
-
-    const [first, ...others] = errors;
-
-    others.forEach(report);
-    if (errors.length > 0) throw first;
 }
 
-function report(error: unknown) {
-    if (typeof reportError === "function") {
-        reportError(error);
-    } else {
-        queueMicrotask(() => {
-            throw error;
-        });
+/** An error doesn't keep the game in between two scenes. */
+function changeScene() {
+    if (changing || next === undefined) return;
+
+    const cleanup = new Cleanup();
+    changing = true;
+
+    try {
+        while (next !== undefined) {
+            const { scene, cause } = next;
+            next = undefined;
+
+            cleanup.attempt(() => current?._end(cleanup));
+            current = scene;
+            _dropPresses(cause);
+            cleanup.attempt(() => scene?._start(cause));
+        }
+    } finally {
+        changing = false;
     }
+
+    cleanup.finish();
 }

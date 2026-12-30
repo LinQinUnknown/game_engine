@@ -250,6 +250,29 @@ describe("other boxes", () => {
         ).toMatchObject({ y: 36, ground: null });
     });
 
+    test.each([0, -1, 1])(
+        "falling past a ledge doesn't snap back onto it (dy of the ledge %d)",
+        (dy) => {
+            // The feet cross y=32 well before the right side reaches x=64.
+            const box = { x: 16, y: 16, width: 16, height: 16 };
+            const ledge = {
+                x: 80,
+                y: 48,
+                width: 32,
+                height: 32,
+                oneWay: true,
+                dy,
+            };
+            const map = asciiMap([".....", "..-..", ".....", "....."]);
+            const args = { layers: "ground", box, dx: 64, dy: 64 };
+            const asTile = moveBox({ map, ...args });
+            expect(asTile).toMatchObject({ x: 80, y: 80, ground: null });
+            expect(
+                moveBox({ map: asciiMap(["....."]), ...args, boxes: [ledge] }),
+            ).toEqual(asTile);
+        },
+    );
+
     test("stops at each side of a solid box", () => {
         const boxes = [solid];
         expect(move(floor, [20, 74], [60, 0], { boxes })).toMatchObject({
@@ -287,6 +310,56 @@ describe("other boxes", () => {
             { y: 30, ground: null },
         );
     });
+
+    test.each([-3, 3])(
+        "walks %d pixels along a solid lift as it rises",
+        (dx) => {
+            // The top rose from 80 to 79. Its rider's feet are still at 80.
+            const lift = { x: 80, y: 89, width: 64, height: 20, dy: -1 };
+            expect(
+                move(floor, [80, 58], [dx, 0.5], { boxes: [lift] }),
+            ).toMatchObject({
+                x: 80 + dx,
+                y: 57,
+                right: false,
+                left: false,
+                ground: lift,
+            });
+            // The side still stops someone who wasn't standing on it.
+            const x = dx > 0 ? 38 : 122;
+            expect(
+                move(floor, [x, 58], [dx, 0.5], { boxes: [lift] }),
+            ).toMatchObject({
+                x,
+                right: dx > 0,
+                left: dx < 0,
+                ground: null,
+            });
+        },
+    );
+
+    test.each([0.5, -1])(
+        "a lift can't carry a box through another solid box (dy %d)",
+        (dy) => {
+            const lift = {
+                x: 80,
+                y: 84,
+                width: 64,
+                height: 20,
+                dy: -6,
+                oneWay: true,
+            };
+            const roof = { x: 80, y: 26, width: 64, height: 20 }; // right above its head
+            const under = move(floor, [80, 58], [0, dy], {
+                boxes: [roof, lift],
+            });
+            expect(under.y - SIZE.height / 2).toBeGreaterThanOrEqual(36);
+            const through = move(floor, [80, 58], [0, dy], {
+                boxes: [lift, { ...roof, oneWay: true }],
+            });
+            expect(through).toMatchObject({ y: 52, ground: lift });
+        },
+    );
 
     test("stays on a box that has moved down, after moving down with it", () => {
         const sinking = { ...SIZE, x: 100, y: 64, dy: 10, oneWay: true }; // its top went from 32 to 42
@@ -530,6 +603,28 @@ describe("slopes", () => {
         expect(last).toMatchObject({ right: true, ground: "slope" });
         expect(last.y - SIZE.height / 2).toBeGreaterThanOrEqual(32);
         expect(last.x).toBeLessThan(90);
+    });
+
+    test("a solid box over a slope stops a climb", () => {
+        const roof = { x: 80, y: 26, width: 64, height: 20 }; // bottom at 36
+        expect(
+            move(steep, [80, 58], [3, 0.5], { boxes: [roof] }),
+        ).toMatchObject({
+            x: 80,
+            y: 58,
+            right: true,
+            ground: "slope",
+        });
+    });
+
+    test("the underside of a separate slope overhead stops a climb", () => {
+        const map = asciiMap(["../..", ".....", "../##", "#####"]);
+        expect(move(map, [84, 54], [3, 0.5])).toMatchObject({
+            x: 84,
+            y: 54,
+            right: true,
+            ground: "slope",
+        });
     });
 
     test("walks off the top of a slope with nothing behind it", () => {

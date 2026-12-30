@@ -304,6 +304,21 @@ describe("Range", function () {
         expect(input.step).toBe("0.25");
     });
 
+    test.each([
+        [0.5, 1, 1.5, "1.5"],
+        [0.025, 0.1, 0.125, "0.125"],
+        [0, 1e-7, 2e-7, "0.0000002"],
+    ] as const)(
+        "keeps the precision of a minimum of %d and step of %d",
+        (min, step, value, text) => {
+            const range = new Range({ min, max: 2, value, step });
+            const { input, label } = parts(range);
+            expect(label.textContent).toBe(text);
+            expect(input.valueAsNumber).toBe(value);
+            expect(range.getValue()).toBe(value);
+        },
+    );
+
     test("formats the live and committed labels without changing the slider's numbers", function () {
         const onInput = vi.fn();
         const range = new Range({

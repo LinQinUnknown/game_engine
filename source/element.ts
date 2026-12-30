@@ -1,6 +1,7 @@
 import * as Utilities from "@drk4/utilities";
 import { Vertices } from "./collision-detection/collision_detection.js";
 import type { Canvas } from "./canvas.js";
+import type { Cleanup } from "./cleanup.js";
 import type { Container } from "./container.js";
 import type { BlendMode, Renderer } from "./renderer/renderer.js";
 import { EventDispatcher } from "./event_dispatcher.js";
@@ -838,7 +839,7 @@ export abstract class Element extends EventDispatcher {
      * Called when the element stops being part of a canvas.
      * @internal
      */
-    _detach() {
+    _detach(cleanup?: Cleanup) {
         if (this._attached) {
             this._attached = false;
 
@@ -846,7 +847,9 @@ export abstract class Element extends EventDispatcher {
             this._vertices = null;
             this._vertices_check = -1;
 
-            CollisionDetection.removeElement(this);
+            if (cleanup)
+                cleanup.attempt(() => CollisionDetection.removeElement(this));
+            else CollisionDetection.removeElement(this);
         }
     }
 

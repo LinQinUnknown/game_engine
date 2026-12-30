@@ -1,4 +1,6 @@
+import { trackEvent } from "./browser_event.js";
 import { CollisionDetectionAlgorithm } from "./collision-detection/collision_detection.js";
+import type { Cleanup } from "./cleanup.js";
 import { Element } from "./element.js";
 import { EventDispatcher } from "./event_dispatcher.js";
 import * as Keyboard from "./keyboard.js";
@@ -11,8 +13,8 @@ import * as Sound from "./sound.js";
 import { Canvas, type CanvasArgs } from "./canvas.js";
 import type { Container } from "./container.js";
 import {
-    _changeScene,
     _closeScene,
+    _deferSceneChanges,
     type Scene,
     type SceneLoopOptions,
 } from "./scene.js";
@@ -105,7 +107,6 @@ let FIXED_TIMESTEP: number | null = null; // the time (in seconds) of each step 
 let ACCUMULATOR = 0; // with a fixed update rate, the time that passed but wasn't stepped yet (in seconds)
 let CAN_INTERPOLATE = false; // a fixed step has run since the last timing change
 let RENDER_ALPHA = 1; // where the drawing is between the last two steps (0 is the previous one, 1 the last one)
-let UPDATING = false; // the logic is running, so a change of the scene waits for its end
 let CHECK_NUMBER = 0; // goes up before each collision check (the vertices calculated before it are out of date)
 const STEP_TOLERANCE = 1e-6; // a step is due when the time is this close to it (in seconds), so a rounding error doesn't leave it for the next frame
 
@@ -261,8 +262,6 @@ function teardown() {
  * @internal
  */
 export function _reset() {
-    UPDATING = false;
-
     try {
         _closeScene();
     } finally {
@@ -828,14 +827,9 @@ export function _addSceneCallback(
 
 /**
  * Remove the callbacks of a scene, and destroy its elements.
- *
- * @param attempt Calls a function, and keeps its error for later.
  * @internal
  */
-export function _removeScene(
-    scene: Scene,
-    attempt: (callback: () => void) => void,
-) {
+export function _removeScene(scene: Scene, cleanup: Cleanup) {
     for (let a = CALLBACKS.length - 1; a >= 0; a--) {
         if (CALLBACKS[a].scene === scene) {
             CALLBACKS[a].removed = true;
@@ -849,20 +843,12 @@ export function _removeScene(
             .getAllChildren()
             .filter((element) => element._scene === scene);
 
-        canvas._removeChildren(new Set(elements));
+        canvas._removeChildren(new Set(elements), cleanup);
 
         return elements;
     });
 
-    for (const element of removed) attempt(() => element.destroy());
-}
-
-/**
- * Whether the game's logic is running.
- * @internal
- */
-export function _isUpdating() {
-    return UPDATING;
+    for (const element of removed) cleanup.attempt(() => element.destroy());
 }
 
 /**
@@ -913,7 +899,7 @@ export function removeAllCallbacks() {
  *
  * @param event The mouse event fired.
  */
-function clickEvents(event: MouseEvent) {
+const clickEvents = trackEvent((event: MouseEvent) => {
     if (isForMessageDialog(event, CANVAS_CONTAINER)) {
         return;
     }
@@ -928,7 +914,7 @@ function clickEvents(event: MouseEvent) {
             canvas.mouseClickEvents(event);
         }
     }
-}
+});
 
 /**
  * Deal with the mouse move events: `mouseout`, `mouseover` and `mousemove`.
@@ -1129,19 +1115,7 @@ function canvasToUpdate() {
  * @param deltaTime Time elapsed since the last update (in seconds).
  */
 function updateLogic(deltaTime: number) {
-    UPDATING = true;
-
-    try {
-        runLogic(deltaTime);
-    } finally {
-        UPDATING = false;
-    }
-
-    try {
-        _changeScene();
-    } finally {
-        _flushDestroyed(); // by the scene that ended
-    }
+    _deferSceneChanges(() => runLogic(deltaTime));
 }
 
 function runLogic(deltaTime: number) {
@@ -1181,18 +1155,19 @@ function runLogic(deltaTime: number) {
  * @param alpha Where to draw between the last two steps of the logic (`1` is the state of the last one).
  */
 function draw(alpha: number) {
-    const allCanvas = canvasToUpdate();
+    _deferSceneChanges(() => {
+        const allCanvas = canvasToUpdate();
+        RENDER_ALPHA = alpha;
 
-    RENDER_ALPHA = alpha;
-
-    try {
-        for (let a = allCanvas.length - 1; a >= 0; a--) {
-            allCanvas[a].draw();
+        try {
+            for (let a = allCanvas.length - 1; a >= 0; a--) {
+                allCanvas[a].draw();
+            }
+        } finally {
+            // a canvas drawn by hand (outside of the loop) shows the current state
+            RENDER_ALPHA = 1;
         }
-    } finally {
-        // a canvas drawn by hand (outside of the loop) shows the current state
-        RENDER_ALPHA = 1;
-    }
+    });
 }
 
 /**

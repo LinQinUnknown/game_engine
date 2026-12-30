@@ -1,3 +1,4 @@
+import { trackEvent } from "./browser_event.js";
 import type { Canvas } from "./canvas.js";
 import type { Element } from "./element.js";
 
@@ -173,7 +174,7 @@ export function listenForPointers(
         dispatch(type, drag.last, drag);
     }
 
-    function pointer(event: PointerEvent) {
+    const pointer = trackEvent((event: PointerEvent) => {
         const surface = event.target;
         if (!isCanvasSurface(surface, container)) return;
         const { pointerId } = event;
@@ -222,7 +223,7 @@ export function listenForPointers(
                     finish(drag, "pointercancel");
                 break;
         }
-    }
+    });
 
     function cancelAll() {
         for (const drag of [...active.values()]) finish(drag, "pointercancel");

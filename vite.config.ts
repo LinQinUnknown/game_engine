@@ -19,12 +19,15 @@ export default defineConfig({
                     exclude: ["**/*.browser.test.ts", "**/*.webkit.test.ts"],
                 },
             },
-            // in WebKit, for what Safari draws differently with the 2d context (it has no WebGPU here)
+            // in WebKit, for Safari's 2d rendering and browser behavior shared with Chromium
             {
                 extends: true,
                 test: {
                     name: "webkit",
-                    include: ["{source,examples}/**/*.webkit.test.ts"],
+                    include: [
+                        "{source,examples}/**/*.webkit.test.ts",
+                        "{source,examples}/**/*.shared.browser.test.ts",
+                    ],
                     browser: {
                         enabled: true,
                         headless: true,
