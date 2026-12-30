@@ -193,23 +193,21 @@ export class Grid {
     }
 
     /**
-     * Checks if a given column/line position is within the grid's dimensions.
+     * Checks if the column and line are integers within the grid's dimensions.
      *
      * @param column The column position.
      * @param line The line position.
      * @return If this position is valid for this grid (is within it).
      */
     isInGrid(column: number, line: number) {
-        if (
-            column < 0 ||
-            column >= this.columns ||
-            line < 0 ||
-            line >= this.lines
-        ) {
-            return false;
-        }
-
-        return true;
+        return (
+            Number.isInteger(column) &&
+            Number.isInteger(line) &&
+            column >= 0 &&
+            column < this.columns &&
+            line >= 0 &&
+            line < this.lines
+        );
     }
 
     /**

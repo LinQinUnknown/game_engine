@@ -1,4 +1,8 @@
-import { trackEvent } from "./browser_event.js";
+import {
+    stopWatchingInputs,
+    trackEvent,
+    watchInputs,
+} from "./browser_event.js";
 import { CollisionDetectionAlgorithm } from "./collision-detection/collision_detection.js";
 import type { Cleanup } from "./cleanup.js";
 import { Element } from "./element.js";
@@ -210,6 +214,7 @@ export async function init(args: InitArgs) {
     CANVAS_CONTAINER.addEventListener("click", clickEvents);
     CANVAS_CONTAINER.addEventListener("mousedown", clickEvents);
     CANVAS_CONTAINER.addEventListener("mouseup", clickEvents);
+    watchInputs();
 
     // adding the same function again doesn't add a second listener
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -272,6 +277,7 @@ export function _reset() {
 function resetState() {
     // no `pause` event for this
     EVENTS.removeAllEventListeners();
+    stopWatchingInputs();
     stopWatchingMotion();
     resetMotionQuery();
 

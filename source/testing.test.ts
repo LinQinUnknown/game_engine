@@ -322,6 +322,30 @@ describe("@drk4/game-engine/testing", function () {
         button.remove();
     });
 
+    test("resetGame() cancels pending input cleanup and stops watching the page", async () => {
+        await startGame();
+        vi.useFakeTimers();
+        try {
+            const click = () =>
+                document.body.dispatchEvent(
+                    new MouseEvent("click", { bubbles: true }),
+                );
+            Game.setScene(new Game.Scene());
+            click();
+            click();
+            expect(vi.getTimerCount()).toBe(1);
+            vi.runAllTimers();
+            expect(vi.getTimerCount()).toBe(0);
+            click();
+            resetGame();
+            expect(vi.getTimerCount()).toBe(0);
+            click();
+            expect(vi.getTimerCount()).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     test("resetGame() works before Game.init() too", function () {
         expect(() => resetGame()).not.toThrow();
     });

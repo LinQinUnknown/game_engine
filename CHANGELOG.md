@@ -11,6 +11,17 @@ entries of 3.0.0 first.
 
 ## [Unreleased]
 
+### Changed
+
+- In the 2048 example, swipe or use the arrow keys or WASD. The board shows the score and respects the player's reduced motion setting.
+- Minesweeper fits the board to the screen. Turn on Flag mode to place or remove a flag with a tap.
+
+### Fixed
+
+- `Grid` rejects fractional coordinates and `NaN` before moving anything. Placing an element again in an `ElementGrid` frees its old cell in that grid and stops a slide that was still running.
+- In 2048, blocks merge in pairs from the edge you're moving toward. A blocked move leaves the board alone, and the game ends as soon as there are no moves left.
+- Closing Minesweeper's high scores leaves the board untouched. Flagged squares stay covered when clicked or when a neighboring blank opens up.
+
 ## [5.4.0] - 2026-12-30
 
 Make games out of screens with scenes, and levels out of tiles with maps from
@@ -30,7 +41,7 @@ have, check the [migration guide](MIGRATION.md).
 
 ### Changed
 
-- When you set an `Html.Range` to a value outside of its range or between two steps, `getValue()` returns the value it moved to, not the one you set. Its label also shows the decimals of the minimum, as the steps start there, unless there are more than 10 (`-Math.PI`). It no longer shows `-0.0` for zero.
+- When you set an `Html.Range` to a value outside its range or between two steps, `getValue()` returns the value the slider reached. Its label keeps the decimals of the minimum, where the steps start, and ignores small rounding errors such as the one in `0.1 + 0.2`. If the minimum still needs more than 10 decimals (`-Math.PI`), the step sets the precision. The label no longer shows `-0.0` for zero.
 
 ### Fixed
 

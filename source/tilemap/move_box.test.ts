@@ -460,18 +460,51 @@ describe("other boxes", () => {
         );
     });
 
-    test("stays on a box that has moved down, after moving down with it", () => {
+    test("follows a descending box by moving with it or snapping to it", () => {
         const sinking = { ...SIZE, x: 100, y: 64, dy: 10, oneWay: true }; // its top went from 32 to 42
         const result = move(floor, [100, 42 - 22], [0, 0.5], {
             boxes: [sinking],
         });
         expect(result).toMatchObject({ y: 20, ground: sinking });
         expect(
+            move(floor, [100, 32 - 22], [0, 0.5], { boxes: [sinking] }),
+        ).toMatchObject({ y: 10.5, ground: null });
+        expect(
             move(floor, [100, 32 - 22], [0, 0.5], {
                 boxes: [sinking],
-                snap: 12,
+                snap: 10,
             }),
         ).toMatchObject({ y: 20, ground: sinking });
+    });
+
+    test("a lift beside a ramp can't raise the rider through its underside", () => {
+        const map = asciiMap(["....", "./..", "....", "...."]);
+        const box = { x: 36, y: 68, width: 16, height: 8 };
+        // Only the rider reaches under the ramp. The lift's top rises from 72 to 60.
+        const lift = { x: 16, y: 64, width: 32, height: 8, dy: -12 };
+        const args = { map, layers: "ground", box, dx: 0 };
+        expect(moveBox({ ...args, dy: -12 })).toMatchObject({
+            top: true,
+            y: 68,
+        });
+        const moved = moveBox({ ...args, dy: 0.5, boxes: [lift] });
+        expect(moved.y - box.height / 2).toBeGreaterThanOrEqual(64);
+    });
+
+    test("a solid lift rising past the rider's center is still below a jump", () => {
+        const box = { x: 48, y: 40, width: 8, height: 8 };
+        const lift = { x: 48, y: 36, width: 64, height: 8, dy: -12 }; // top from 44 to 32
+        const jump = (dy: number) =>
+            moveBox({
+                map: floor,
+                layers: "ground",
+                box,
+                dx: 0,
+                dy,
+                boxes: [lift],
+            });
+        expect(jump(-16)).toMatchObject({ y: 24, ground: null, top: false });
+        expect(jump(-8)).toMatchObject({ y: 28, ground: lift, top: false });
     });
 
     test.each([

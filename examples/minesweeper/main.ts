@@ -30,20 +30,21 @@ const MAX_SCORES_SAVED = 5;
 
 let CURRENT_DIFFICULTY: Difficulty = "beginner";
 let TIMER: Utilities.Timer;
+let FLAG_MODE: Game.Html.Boolean;
 
 runOnLoad(async function () {
     await Game.init({
         container: document.body,
         width: 400,
         height: 400,
-        label: "Minesweeper board",
+        label: "Minesweeper board. Right-click to mark a square or use Flag mode.",
         renderer: exampleRenderer,
     });
 
-    // disable the context menu (when right-clicking)
-    Game.getCanvas().getHtmlCanvasElement().oncontextmenu = function (_event) {
-        return false;
-    };
+    const canvas = Game.getCanvas().getHtmlCanvasElement();
+    canvas.style.maxWidth = "100%";
+    canvas.style.touchAction = "manipulation"; // keep pinch zoom on the larger boards
+    canvas.oncontextmenu = () => false;
 
     const manifest = [
         { id: "one", path: "one.png" },
@@ -102,6 +103,10 @@ function addMenu() {
     });
     menu.addChild(highscore);
 
+    // A tap can place or remove a flag without a right mouse button.
+    FLAG_MODE = new Game.Html.Boolean({ preText: "Flag mode", value: false });
+    menu.addChild(FLAG_MODE);
+
     // difficulty selection
     const difficulty = new Game.Html.MultipleOptions({
         options: ["beginner", "intermediate", "advanced"],
@@ -139,6 +144,7 @@ function addMenu() {
 
 /** Start a new game, with the selected difficulty. */
 function restart() {
+    FLAG_MODE.setValue(false);
     Game.setScene(new Play(CURRENT_DIFFICULTY));
 }
 
@@ -222,12 +228,13 @@ class Play extends Game.Scene {
             }
         }
 
-        this.listen(document.body, "mousemove", (event) =>
-            this.mouseMove(event),
+        // The high score dialog can sit over any part of the board.
+        const canvas = Game.getCanvas().getHtmlCanvasElement();
+        this.listen(canvas, "mousemove", (event) =>
+            this.select(this.squareAt(event)),
         );
-        this.listen(document.body, "mouseup", (event) =>
-            this.mouseClick(event),
-        );
+        this.listen(canvas, "mouseleave", () => this.select(null));
+        this.listen(canvas, "mouseup", (event) => this.mouseClick(event));
     }
 
     private minesAround(column: number, line: number) {
@@ -243,83 +250,48 @@ class Play extends Game.Scene {
         return count;
     }
 
-    private mouseMove(event: MouseEvent) {
+    private squareAt(event: MouseEvent): Square | null {
+        if (this.hasEnded) return null;
         const { x, y } = eventPosition(event);
-        const position = this.grid.toGrid(x, y);
+        const { column, line } = this.grid.toGrid(x, y);
+        if (!this.grid.isInGrid(column, line)) return null;
+        const square: Square = this.grid.get(column, line);
+        return square.state === Square.STATE.revealed ? null : square;
+    }
 
-        let square;
-
-        try {
-            square = this.grid.get(position.column, position.line);
-        } catch {
-            return;
+    private select(square: Square | null) {
+        if (this.selected === square) return;
+        if (this.selected && this.selected.state !== Square.STATE.revealed) {
+            this.selected.setMouseOver(false);
         }
-
-        if (!square || square.state === Square.STATE.revealed) {
-            if (
-                this.selected &&
-                this.selected.state !== Square.STATE.revealed
-            ) {
-                this.selected.setMouseOver(false);
-                this.selected = null;
-            }
-        } else {
-            if (this.selected !== square) {
-                if (
-                    this.selected &&
-                    this.selected.state !== Square.STATE.revealed
-                ) {
-                    this.selected.setMouseOver(false);
-                }
-
-                square.setMouseOver(true);
-
-                this.selected = square;
-            }
-        }
+        this.selected = square;
+        square?.setMouseOver(true);
     }
 
     private mouseClick(event: MouseEvent) {
-        const button = event.button;
-        const { x, y } = eventPosition(event);
-        const position = this.grid.toGrid(x, y);
+        const left = event.button === Utilities.MouseButton.left;
+        if (!left && event.button !== Utilities.MouseButton.right) return;
+        const square = this.squareAt(event);
+        if (!square) return;
+        this.select(square);
 
-        let square;
-
-        try {
-            square = this.grid.get(position.column, position.line);
-        } catch {
-            return;
-        }
-
-        if (
-            this.hasEnded ||
-            !square ||
-            square.state === Square.STATE.revealed
-        ) {
-            return;
-        }
-
-        if (button === Utilities.MouseButton.left) {
+        if (left && !FLAG_MODE.getValue()) {
             this.revealSquare(square);
-        } else if (button === Utilities.MouseButton.right) {
-            if (square.state === Square.STATE.hidden) {
-                square.setState(Square.STATE.question_mark);
-            } else if (square.state === Square.STATE.question_mark) {
-                square.setState(Square.STATE.mine_flag);
-            } else {
-                square.setState(Square.STATE.hidden);
-            }
-
-            // the .setState() sets the background to hidden, but when we click we have the mouse over
-            square.setMouseOver(true);
+            return;
         }
+
+        if (!left && square.state === Square.STATE.hidden) {
+            square.setState(Square.STATE.question_mark);
+        } else if (square.state === Square.STATE.mine_flag) {
+            square.setState(Square.STATE.hidden);
+        } else {
+            square.setState(Square.STATE.mine_flag);
+        }
+        square.setMouseOver(true);
     }
 
     private revealSquare(square: Square) {
-        if (square.state === Square.STATE.revealed) {
-            return;
-        }
+        if (!square.canReveal) return;
 
         square.setState(Square.STATE.revealed);
 
@@ -362,9 +334,9 @@ class Play extends Game.Scene {
         );
 
         for (let a = adjacents.length - 1; a >= 0; a--) {
-            const adjacent = adjacents[a];
+            const adjacent: Square = adjacents[a];
 
-            if (adjacent.state !== Square.STATE.revealed) {
+            if (adjacent.canReveal) {
                 adjacent.setState(Square.STATE.revealed);
 
                 // recursively reveal the adjacents of blank squares

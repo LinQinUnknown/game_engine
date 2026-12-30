@@ -103,8 +103,8 @@ export class ElementGrid extends Grid {
     }
 
     /**
-     * Add an `Element` to a grid position.
-     * Throws an exception if its an invalid column/line position.
+     * Add an `Element` to a grid position. Placing it again frees its old cell in this grid and stops its movement.
+     * Remove it first when moving it between grids. An invalid position throws before anything moves.
      *
      * @param element The element to be added.
      * @param column The column position.
@@ -115,6 +115,18 @@ export class ElementGrid extends Grid {
         const previous = super.add(element, column, line);
         const canvasPosition = this.toCanvas(column, line);
 
+        const from = element.grid_data;
+        if (from) {
+            // The position can belong to another grid, or to an element that was removed.
+            if (
+                previous !== element &&
+                this.isInGrid(from.column, from.line) &&
+                this.get(from.column, from.line) === element
+            ) {
+                super.remove(from.column, from.line);
+            }
+            Tween.removeProperties(element, ["x", "y"]);
+        }
         element.setPosition(canvasPosition.x, canvasPosition.y);
         element.grid_data = {
             column: column,
@@ -155,10 +167,12 @@ export class ElementGrid extends Grid {
     ) {
         const element = this.get(sourceColumn, sourceLine);
 
-        if (
-            element === null ||
-            (sourceColumn === destColumn && sourceLine === destLine)
-        ) {
+        if (element === null) {
+            // There is nothing to move, but the destination still has to be a cell.
+            this.get(destColumn, destLine);
+            return null;
+        }
+        if (sourceColumn === destColumn && sourceLine === destLine) {
             return null;
         }
 

@@ -275,6 +275,24 @@ describe("Grid", function () {
         }
     });
 
+    test.each([
+        [0, 0.5],
+        [0.5, 0],
+        [0, NaN],
+        [NaN, 0],
+    ])(
+        "rejects (%s, %s) without losing the value being moved",
+        (column, line) => {
+            const grid = new Grid({ columns: 2, lines: 2 });
+            grid.add("player", 1, 1);
+            expect(grid.isInGrid(column, line)).toBe(false);
+            expect(() => grid.move(1, 1, column, line)).toThrow();
+            expect(grid.get(1, 1)).toBe("player");
+            expect(() => grid.add("other", column, line)).toThrow();
+            expect(() => grid.getNeighbors(column, line)).toThrow();
+        },
+    );
+
     test("getRandomPosition()", function () {
         const grid = new Grid({
             columns: 8,

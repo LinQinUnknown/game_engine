@@ -18,6 +18,7 @@ export interface ObstacleBox extends Box {
      *
      * Move a lift before the boxes that can stand on it. Then a box that was above it lands on it, even if it has risen
      * past its feet. It doesn't lift a box into a ceiling, or into a solid box without a `dy`.
+     * To follow a lift down, move the rider down with it first or give the rider enough `snap` to reach it.
      */
     readonly dy?: number;
 }
@@ -507,7 +508,8 @@ class Mover {
         const from = this.result.y - this.halfHeight;
         const limit = support ? end + TOUCH : end;
         const lastLine = Math.floor(limit / tileHeight);
-        const floor = (support ? end : from) + 2 * this.halfHeight;
+        // Only a climb follows the slope at the destination. A lift can start under that slope.
+        const floor = (support === "slope" ? end : from) + 2 * this.halfHeight;
         let y = -Infinity;
 
         for (
@@ -530,6 +532,7 @@ class Mover {
                 box !== support &&
                 !box.oneWay &&
                 bottom > Math.max(y, limit) &&
+                !this.liftedBy(box) &&
                 this.isUnder(box) &&
                 !(support && this.makesRoom(box, support))
             ) {

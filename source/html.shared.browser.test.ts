@@ -47,6 +47,26 @@ test.each([
     },
 );
 
+test.each([
+    [0.1 + 0.2, "0.3", "1.3"],
+    [-0.1 - 0.2, "-0.3", "0.7"],
+    [0.25 + Number.EPSILON, "0.25", "1.25"],
+] as const)(
+    "a calculated minimum of %d keeps its fraction with whole steps",
+    (min, first, second) => {
+        const slider = new Range({ min, max: 3, step: 1, value: min });
+        try {
+            expect(slider.getValue()).toBeCloseTo(min);
+            expect(slider.container.textContent).toBe(first);
+            slider.setValue(min + 1);
+            expect(slider.getValue()).toBeCloseTo(min + 1);
+            expect(slider.container.textContent).toBe(second);
+        } finally {
+            slider.clear();
+        }
+    },
+);
+
 test.each([2, -5, 3.6])(
     "the player can drag a slider that the game keeps setting to %d",
     async (value) => {

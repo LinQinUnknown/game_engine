@@ -49,6 +49,14 @@ export class Square extends Game.Container {
         this.addChild(this.background, this.front);
     }
 
+    /** A flag protects the square even when a nearby blank opens up. */
+    get canReveal() {
+        return (
+            this.state === Square.STATE.hidden ||
+            this.state === Square.STATE.question_mark
+        );
+    }
+
     setState(state: number) {
         if (this.state === state) {
             return;

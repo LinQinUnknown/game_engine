@@ -91,6 +91,10 @@ try {
     await run("snake", "main");
     await checkSnake(page);
     await checkLog(page);
+    await run("2048", "main");
+    await check2048(page);
+    await run("minesweeper", "main");
+    await checkMinesweeper(page);
     await run("echo_woods");
     await checkEchoWoods(page);
     await checkEchoWoodsTouch(browser, base);
@@ -343,6 +347,129 @@ async function checkSnake(page) {
     await page.clock.runFor(500);
     assert.equal(await countSnake(), 400);
     console.log("Checked the scenes of Snake.");
+}
+
+async function check2048(page) {
+    const board = page.locator("canvas");
+    await board.waitFor();
+    const box = await board.boundingBox();
+    assert.ok(box.width <= page.viewportSize().width);
+
+    // Sample the corner of each cell, clear of the numbers.
+    const tiles = async () => {
+        await page.clock.runFor(650);
+        return board.evaluate((canvas) => {
+            const ctx = canvas.getContext("2d");
+            const occupied = [];
+            for (let row = 0; row < 4; row++) {
+                for (let col = 0; col < 4; col++) {
+                    const x = 68 + col * 70;
+                    const y = 68 + row * 70;
+                    const [red] = ctx.getImageData(x, y, 1, 1).data;
+                    if (red !== 225) occupied.push([col, row, red]); // empty cell is #e1e8ee
+                }
+            }
+            return occupied;
+        });
+    };
+    const initial = await tiles();
+    assert.equal(initial.length, 1);
+    const [[col, row]] = initial;
+    const right = col === 0;
+    const x = (fraction) => box.x + box.width * fraction;
+    const y = box.y + box.height / 2;
+    await page.mouse.click(x(0.5), y);
+    assert.deepEqual(await tiles(), initial, "A tap doesn't spawn a block");
+    await page.mouse.move(x(right ? 0.25 : 0.75), y);
+    await page.mouse.down();
+    await page.mouse.move(x(right ? 0.75 : 0.25), y);
+    await page.mouse.up();
+    const after = await tiles();
+    assert.equal(after.length, 2);
+    assert.ok(after.some(([c, r]) => c === (right ? 3 : 0) && r === row));
+    // A new block in the top row could pin the first one against that edge.
+    const fromTop = after.some(([, r]) => r === 0);
+    await page.keyboard.press(fromTop ? "ArrowDown" : "ArrowUp");
+    assert.notDeepEqual(await tiles(), after);
+    console.log(
+        "Checked taps, swipes and arrow keys on the scaled 2048 board.",
+    );
+}
+
+async function checkMinesweeper(page) {
+    const board = page.locator("canvas");
+    const scores = page.getByRole("button", { name: "Highscore" });
+    await scores.waitFor();
+    const image = async () => {
+        await scores.hover(); // leave the board so no square is highlighted
+        await page.clock.runFor(50);
+        return board.evaluate((canvas) => canvas.toDataURL());
+    };
+    const hidden = await image();
+    const position = { x: 15, y: 15 };
+    await board.hover({ position });
+    await scores.click();
+    await page.getByRole("button", { name: "Close" }).click();
+    assert.ok((await image()) === hidden, "Closing scores changed the board");
+
+    const mark = () => board.click({ position, button: "right" });
+    await mark();
+    const question = await image();
+    assert.ok(question !== hidden, "Expected a question mark");
+    await mark();
+    const flag = await image();
+    assert.ok(flag !== question && flag !== hidden, "Expected a flag");
+    await board.click({ position });
+    assert.ok((await image()) === flag, "A left click removed the flag");
+    await mark();
+    assert.ok((await image()) === hidden, "Expected a hidden square again");
+
+    const mode = page.getByRole("switch", { name: "Flag mode" });
+    await mode.click();
+    await board.click({ position });
+    assert.ok((await image()) === flag, "Flag mode should mark in one click");
+    await board.click({ position });
+    assert.ok((await image()) === hidden, "A second click clears the flag");
+    for (const name of ["intermediate", "advanced"]) {
+        await page.getByRole("button", { name }).click();
+        assert.equal(await mode.getAttribute("aria-checked"), "false");
+        assert.ok(
+            await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+        );
+    }
+
+    // Pick mines from the end of the list, leaving a blank area in the top left.
+    await page.getByRole("button", { name: "beginner" }).evaluate((button) => {
+        const random = Math.random;
+        try {
+            Math.random = () => 0.999;
+            button.click();
+        } finally {
+            Math.random = random;
+        }
+    });
+    const corner = async () => {
+        await scores.hover();
+        await page.clock.runFor(50);
+        return board.evaluate((canvas) => {
+            const ctx = canvas.getContext("2d");
+            return [0, 60].map((x) =>
+                ctx.getImageData(x, 0, 30, 30).data.join(),
+            );
+        });
+    };
+    await mark();
+    await mark();
+    const [marked, covered] = await corner();
+    await board.click({ position: { x: 45, y: 15 } });
+    const [left, right] = await corner();
+    assert.ok(
+        left === marked && right !== covered,
+        "Opening a blank must skip the flag and open its other neighbor",
+    );
+    console.log(
+        "Checked the Minesweeper dialog, hover, flags and board sizes.",
+    );
 }
 
 // Safari and Firefox leave the message out of the stack.

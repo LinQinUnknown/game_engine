@@ -42,6 +42,40 @@ test("a click from a shadow root skips the new scene even after a nested event",
     expect(action).toHaveBeenCalledTimes(1);
 });
 
+test.each([
+    "click",
+    "pointerdown",
+    "pointerup",
+    "mousedown",
+    "mouseup",
+    "keydown",
+    "keyup",
+] as const)(
+    "a shadow %s still belongs to the menu after a microtask",
+    async (type) => {
+        const button = root.appendChild(document.createElement("button"));
+        const menu = new Game.Scene();
+        const level = new Game.Scene();
+        const action = vi.fn();
+        level.enter = () => level.listen(window, type, action, { once: true });
+        Game.setScene(menu);
+        menu.listen(button, type, async () => {
+            await Promise.resolve();
+            Game.setScene(level);
+        });
+        button.focus();
+        const press = () =>
+            type === "keyup" || type === "keydown"
+                ? userEvent.keyboard("j")
+                : userEvent.click(button);
+        await press();
+        expect(Game.getScene()).toBe(level);
+        expect(action).not.toHaveBeenCalled();
+        await press();
+        expect(action).toHaveBeenCalledTimes(1);
+    },
+);
+
 test("a menu control in a shadow root can enter a scene without clicking through it", async () => {
     const level = new Game.Scene();
     const action = vi.fn();
@@ -84,10 +118,15 @@ test("a key from a shadow root stays held without a press for the new scene", as
     expect(action).toHaveBeenCalledTimes(1);
 });
 
-// The button can have the engine's listener, or one that the game added itself.
-test.each(["Html.Button", "button"])(
-    "a key that clicks a %s isn't for the new scene, and neither is the click",
-    async (kind) => {
+// Either listener can be one that the game added itself.
+test.each([
+    ["scene", "Html.Button"],
+    ["scene", "button"],
+    ["document", "Html.Button"],
+    ["document", "button"],
+])(
+    "a key on the %s that clicks a %s isn't for the new scene, and neither is the click",
+    async (listener, kind) => {
         const input = new Game.Input({ jump: "Enter" });
         const menu = new Game.Scene();
         const level = new Game.Scene();
@@ -104,8 +143,16 @@ test.each(["Html.Button", "button"])(
                 .container;
         }
         host.append(button);
-        menu.enter = () =>
-            menu.listen(document, "keydown", () => button.click());
+        const down = () => button.click();
+        if (listener === "scene") {
+            menu.enter = () => menu.listen(document, "keydown", down);
+        } else {
+            document.addEventListener("keydown", down, { once: true });
+            menu.enter = () =>
+                menu.onExit(() =>
+                    document.removeEventListener("keydown", down),
+                );
+        }
         Game.setScene(menu);
 
         await userEvent.keyboard("{Enter>}");

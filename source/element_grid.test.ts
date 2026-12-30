@@ -149,6 +149,49 @@ describe("ElementGrid", function () {
         expect(collisions).toEqual([{ element: mover, collidedWith: other }]);
     });
 
+    test("checks the destination even when the starting cell is empty", () => {
+        const grid = makeGrid();
+        expect(() => grid.move(0, 0, grid.columns, 0)).toThrow();
+    });
+
+    test("a move in the old grid can't undo the position in a new one", () => {
+        const first = makeGrid();
+        const second = makeGrid();
+        const rect = makeRect();
+        first.add(rect, 0, 0);
+        rect.opacity = 0;
+        new Tween(rect).to({ opacity: 1 }, 1).start();
+        first.move(0, 0, 3, 0, 0.5);
+        Tween.update(0.25);
+        first.remove(3, 0);
+        second.add(rect, 1, 2);
+        Tween.update(0.5);
+        expect([rect.x, rect.y, rect.opacity]).toEqual([15, 25, 0.75]);
+    });
+
+    test("placing an element again in the same grid leaves just one occupied cell", () => {
+        const grid = makeGrid();
+        const rect = makeRect();
+        const other = makeRect();
+        const collision = vi.fn();
+        grid.events.addEventListener("collision", collision);
+        grid.add(rect, 0, 0);
+        grid.add(other, 2, 1);
+
+        expect(() => grid.add(rect, -1, 0)).toThrow();
+        expect(grid.get(0, 0)).toBe(rect);
+        expect(grid.add(rect, 2, 1)).toBe(other);
+        expect(grid.add(rect, 2, 1)).toBe(rect);
+        expect(grid.remove(0, 0)).toBeNull();
+        expect(grid.get(2, 1)).toBe(rect);
+        expect(rect.grid_data).toEqual({ column: 2, line: 1 });
+        expect(other.grid_data).toEqual({ column: -1, line: -1 });
+        expect(collision).toHaveBeenCalledExactlyOnceWith({
+            element: rect,
+            collidedWith: other,
+        });
+    });
+
     test("remove() takes the element out of the grid (it's still in the canvas)", function () {
         const grid = makeGrid();
         const rect = makeRect();

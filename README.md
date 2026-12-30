@@ -756,7 +756,7 @@ Set `scene.paused = true` to stop its callbacks, and the logic, tweens and `coll
 
 When you change the scene in a game loop callback, a tween, `logic()` or a collision, it happens at the end of that update. During drawing, all canvases finish the frame before the scene changes. This also applies when you call `canvas.draw()` yourself. In `enter()`, `exit()` and `onExit()` it waits for the change under way. Anywhere else it happens right away.
 
-The key press or click that led to a scene isn't for it, so the Space that starts a level doesn't also make the player jump. For a button inside a shadow root, use `scene.listen()` so the engine can identify the click. Later events from the same press still reach the new scene, including a `keyup` or the `click` after a `pointerdown`.
+The key press or click that led to a scene isn't for it, so the Space that starts a level doesn't also make the player jump. If a menu's `keydown` handler calls `button.click()` to open the level, the level skips both events. This also works for a button inside a shadow root. Later events from the same press still reach the new scene, including a `keyup` or the `click` after a `pointerdown`.
 
 To start a level over, call `Game.setScene()` with a new one. After an `await` in `enter()`, check `this.active` before adding anything. The player may have left the scene.
 
@@ -963,7 +963,13 @@ Give the tiles of the tileset a custom property named `collision` in Tiled. Tile
 
 A tile mirrored in Tiled mirrors its slope too. A slope that's turned or upside down is solid.
 
-`moveBox()` returns the new position and what the box touched, and changes nothing itself. It doesn't pass through tiles at any speed. Pass crates, lifts or other characters in `boxes`. Move the lowest one first, and pass how far each one moved in its `dy` (0 if it didn't), so that a lift takes along what's stacked on it. That's only up and down: for a lift that moves to the side, first call `moveBox()` with the lift's `dx` for what stands on it (its `ground` is the lift). A box without a `dy` counts as fixed, and nothing goes up into it. With the same input it gives the same result in every browser, so it works in the `step()` of a `Timeline` or a `Rollback`. It's separate from the `collision` events: tiles don't send any.
+`moveBox()` returns the new position and what the box touched, and changes nothing itself. It doesn't pass through tiles at any speed. With the same input it gives the same result in every browser, so it works in the `step()` of a `Timeline` or a `Rollback`. Tiles don't send `collision` events.
+
+Pass crates, lifts or other characters in `boxes`. Move the lowest one first. Give each moving box its new position and how far it moved vertically in `dy` (0 if it stayed at the same height). Leave out `dy` for a fixed box.
+
+- A rising lift takes along what's stacked on it.
+- To follow a lift down, give the rider enough `snap` to reach it. If the lift drops 10 pixels, use `snap: 10` while standing on it. Leave out `snap` when jumping.
+- To carry the rider sideways, first call `moveBox()` for the rider with the lift's `dx` and `dy: 0`, then move the rider from that position. You can carry it down the same way with the lift's `dy` instead of using `snap`. Check that the rider's previous `ground` was the lift before carrying it.
 
 Read a tile with `map.getTile()` and change it with `map.setTile()`, which shows in the next frame. The custom properties of tiles, layers and objects are in their `properties`. An object's x/y is its center, like for an element.
 

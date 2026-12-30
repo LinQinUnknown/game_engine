@@ -1,4 +1,4 @@
-import { currentEvents, trackEvent } from "./browser_event.js";
+import { currentEvents, trackEvent, watchInputs } from "./browser_event.js";
 import { Cleanup } from "./cleanup.js";
 import type { Element } from "./element.js";
 import { EventDispatcher } from "./event_dispatcher.js";
@@ -53,7 +53,7 @@ export class Scene {
 
     private _active = false;
     private _exits: (() => void)[] = [];
-    private _causes: readonly Event[] = []; // the browser events that led to this scene, which aren't for it
+    private _causes?: WeakSet<Event>; // the browser events that led to this scene, which aren't for it
 
     /** Whether it's the current scene. Check it after an `await`, as the game can be in another scene by then. */
     get active() {
@@ -182,12 +182,12 @@ export class Scene {
 
     /** @internal */
     _isCause(event: Event) {
-        return this._causes.includes(event);
+        return this._causes?.has(event) ?? false;
     }
 
     // These two have longer names, as a game's scene is likely to have a `_start()` or an `_end()` of its own. They stay
     // in the published types, so that the compiler reports it if it has one of these.
-    private _startScene(causes: readonly Event[]) {
+    private _startScene(causes: WeakSet<Event>) {
         this._causes = causes;
         this.paused = false;
         this._active = true;
@@ -203,7 +203,7 @@ export class Scene {
         }
 
         this._active = false;
-        this._causes = [];
+        this._causes = undefined;
         Game._removeScene(this, cleanup);
     }
 }
@@ -224,7 +224,8 @@ export class Scene {
  * others are reported with `reportError()`.
  */
 export function setScene(scene: Scene | null) {
-    // `levels[index + 1]` can be undefined, and that means here that there's no change.
+    if (!current && scene && !closing) watchInputs();
+    // An absent level leaves the scene. Reserve undefined for "no change pending".
     next = closing ? null : (scene ?? null);
 
     if (closing || !deferred) {
@@ -290,7 +291,8 @@ function changeScene() {
             current = scene;
 
             // Only now, as another event can have come in since setScene() was called.
-            const causes = currentEvents();
+            // The events can refer to a menu the game just removed. Don't keep it alive for the whole level.
+            const causes = new WeakSet(currentEvents());
             _dropPresses(causes);
             cleanup.attempt(() => scene?.["_startScene"](causes));
         }

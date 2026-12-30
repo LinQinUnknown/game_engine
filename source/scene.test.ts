@@ -370,6 +370,7 @@ describe("the input that led to a scene isn't for it", () => {
     test("and its key is still held, also for the page's first keyboard", async () => {
         vi.resetModules();
         const Engine = await import("./index"); // it doesn't listen to the keyboard yet
+        const testing = await import("./testing");
         let keys: Game.Input<"jump"> | undefined;
         const level = new Engine.Scene();
         level.enter = () => {
@@ -378,14 +379,52 @@ describe("the input that led to a scene isn't for it", () => {
         const menu = new Engine.Scene();
         menu.enter = () =>
             menu.listen(window, "keydown", () => Engine.setScene(level));
-        Engine.setScene(menu);
+        try {
+            Engine.setScene(menu);
+            space();
+            expect(Engine.getScene()).toBe(level);
+            expect(keys?.isHeld("jump")).toBe(true);
+            expect(keys?.wasPressed("jump")).toBe(false);
+            space("keyup");
+            expect(keys?.isHeld("jump")).toBe(false);
+        } finally {
+            testing.resetGame();
+        }
+    });
+
+    test("a native keydown that activates a menu before the canvas is ready", () => {
+        resetGame();
+        const keys = new Game.Input({ jump: "Space" });
+        const button = document.createElement("button");
+        const heard = vi.fn();
+        const level = new Test((scene) =>
+            scene.listen(window, "keydown", heard),
+        );
+        setScene(
+            new Test((scene) =>
+                scene.listen(button, "click", () => setScene(level)),
+            ),
+        );
+        document.addEventListener("keydown", () => button.click(), {
+            once: true,
+        });
         space();
-        expect(Engine.getScene()).toBe(level);
-        expect(keys?.isHeld("jump")).toBe(true);
-        expect(keys?.wasPressed("jump")).toBe(false);
+        expect(getScene()).toBe(level);
+        expect(heard).not.toHaveBeenCalled();
+        expect(keys.wasPressed("jump")).toBe(false);
+        expect(keys.isHeld("jump")).toBe(true);
         space("keyup");
-        expect(keys?.isHeld("jump")).toBe(false);
-        keys?.destroy();
+        space();
+        expect(heard).toHaveBeenCalledTimes(1);
+    });
+
+    test("a completed click in the same turn doesn't count as the cause", () => {
+        const click = new MouseEvent("click", { bubbles: true });
+        document.body.dispatchEvent(click);
+        const heard = vi.fn();
+        setScene(new Test((scene) => scene.listen(window, "click", heard)));
+        document.body.dispatchEvent(click);
+        expect(heard).toHaveBeenCalledTimes(1);
     });
 
     test("one that comes in after setScene(), but before the scene starts", () => {

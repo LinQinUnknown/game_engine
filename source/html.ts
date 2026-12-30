@@ -710,13 +710,11 @@ export class Range extends HtmlElement {
         this.format_value = args.format;
 
         const step = args.step ?? 1;
-        const ofMinimum = decimals(args.min);
 
-        // The browser counts steps from the minimum, which can itself be fractional. One that was calculated, like
-        // `-Math.PI`, has too many decimals to show.
+        // The browser counts steps from the minimum, which can itself be fractional.
         this.number_of_decimals = Math.max(
             decimals(step),
-            ofMinimum > 10 ? 0 : ofMinimum,
+            minimumDecimals(args.min),
         );
 
         this.change_ref = trackEvent((event) => {
@@ -861,6 +859,13 @@ export class Range extends HtmlElement {
 function decimals(value: number) {
     const [base, exponent = "0"] = String(value).split("e");
     return Math.max(0, (base.split(".")[1]?.length ?? 0) - Number(exponent));
+}
+
+// Keep a simple fraction like 0.1 + 0.2 even with a rounding error. For a longer one like Math.PI, use the step alone.
+function minimumDecimals(value: number) {
+    const rounded = Number(value.toFixed(10));
+    const tolerance = Number.EPSILON * Math.max(1, Math.abs(value));
+    return Math.abs(value - rounded) <= tolerance ? decimals(rounded) : 0;
 }
 
 export interface TextArgs extends HtmlElementArgs {
