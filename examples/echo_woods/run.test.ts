@@ -214,6 +214,7 @@ describe("the echo", () => {
         rewind(run, 120);
         const { echo } = play(run, IDLE, 200);
         expect(echo).toEqual(player.slice(100));
+        expect(run.rewinds).toBe(1);
     });
 
     test("isn't changed when only the moments after a release are undone", () => {
@@ -354,6 +355,22 @@ test("restarting puts the room back, without an echo", () => {
     rewind(run, 4);
     play(run, RIGHT, 10);
     expect(run.room.echo).toBeNull();
+    expect(run.room.player.x).toBeCloseTo(132);
+});
+
+test("a room that starts again goes on with the direction that's held, and not with the other keys", () => {
+    const run = makeRun(LONG, 100);
+    const held = keys("right", "jump");
+    play(run, held, 100);
+    run.restart();
+    expect(play(run, held, 10).events).toEqual([]);
+    expect(run.room.player.x).toBeCloseTo(132);
+    play(run, RIGHT, 1);
+    expect(play(run, held, 1).events).toEqual(["jump"]);
+    play(run, RIGHT, 60);
+    run.restart();
+    for (let step = 0; step < 10; step++) run.update(RIGHT, true);
+    expect(run.rewinding).toBe(false);
     expect(run.room.player.x).toBeCloseTo(132);
 });
 

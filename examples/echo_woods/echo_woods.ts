@@ -1,4 +1,5 @@
 import { Game, exampleRenderer, runOnLoad } from "../shared";
+import { Arrows } from "./arrows";
 import { Room } from "./room";
 import { Run, describeResult } from "./run";
 import { Scene } from "./scene";
@@ -18,8 +19,10 @@ runOnLoad(async () => {
         </header>
         <div class="room"></div>
         <div class="touch">
-            <button type="button" data-action="left" aria-label="Left">◀</button>
-            <button type="button" data-action="right" aria-label="Right">▶</button>
+            <div class="arrows">
+                <button type="button" aria-label="Left">◀&#xFE0E;</button>
+                <button type="button" aria-label="Right">▶&#xFE0E;</button>
+            </div>
             <button type="button" data-action="rewind">Rewind</button>
             <button type="button" data-action="down">Drop</button>
             <button type="button" data-action="jump">Jump</button>
@@ -35,12 +38,13 @@ runOnLoad(async () => {
     const title = panel.querySelector("strong");
     const nav = panel.querySelector("nav");
     const field = panel.querySelector<HTMLElement>(".room");
+    const area = panel.querySelector<HTMLElement>(".arrows");
     const help = panel.querySelector(".help");
     const legend = panel.querySelector(".keys");
     const sound = panel.querySelector<HTMLButtonElement>(".sound");
     const restart = panel.querySelector<HTMLButtonElement>(".restart");
-    if (!title || !nav || !field || !help || !legend || !sound || !restart)
-        return;
+    if (!title || !nav || !field || !area || !help) return;
+    if (!legend || !sound || !restart) return;
 
     await Game.Keyboard.loadLayout();
     await Game.init({
@@ -87,7 +91,8 @@ runOnLoad(async () => {
 
     // They're only shown for touch, see the CSS.
     const touch = window.matchMedia("(pointer: coarse)").matches;
-    for (const action of ["left", "right", "rewind", "down", "jump"] as const) {
+    const arrows = new Arrows(area);
+    for (const action of ["rewind", "down", "jump"] as const) {
         const button = panel.querySelector<HTMLElement>(
             `[data-action="${action}"]`,
         );
@@ -213,8 +218,8 @@ runOnLoad(async () => {
         if (input.wasPressed("restart")) run.restart();
 
         const keys = {
-            left: isDown("left"),
-            right: isDown("right"),
+            left: isDown("left") || arrows.held === "left",
+            right: isDown("right") || arrows.held === "right",
             jump: isDown("jump"),
             down: isDown("down"),
         };

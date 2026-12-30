@@ -20,6 +20,7 @@ const SHORT = FPS / 2; // undoing less than this makes no echo, and a rewind can
 const SAFE = 10; // steps on the floor for a place to go back to after a fall
 
 const NAMES = ["left", "right", "jump", "down"] as const;
+const ALL_KEYS = [...NAMES, "rewind"] as const;
 
 /**
  * A room that's being played: it goes back in time, and turns what was undone into the echo.
@@ -102,7 +103,7 @@ export class Run {
         return events;
     }
 
-    /** Put the room back to its start. */
+    /** Put the room back to its start. Who holds a direction goes on walking. */
     restart() {
         this.room.setState(this.first);
         this.timeline = this.makeTimeline();
@@ -111,10 +112,10 @@ export class Run {
         this.last = null;
         this.from = null;
         this.falling = false;
-        this.blockKeys();
+        this.blockKeys(["jump", "rewind"]);
     }
 
-    /** Without the keys that have been held since a fall. */
+    /** Without the keys that are blocked. */
     private filterKeys(keys: Keys, rewind: boolean) {
         const { blocked } = this;
 
@@ -137,10 +138,8 @@ export class Run {
         };
     }
 
-    private blockKeys() {
-        for (const name of [...NAMES, "rewind"] as const) {
-            this.blocked.add(name);
-        }
+    private blockKeys(names: readonly (keyof Keys | "rewind")[]) {
+        for (const name of names) this.blocked.add(name);
     }
 
     /** Decide what becomes the echo, after a rewind with the key that began at a step. */
@@ -150,7 +149,7 @@ export class Run {
         const goesOn = last !== null && from - last.at < SHORT;
 
         this.from = null;
-        if (position < from) this.rewinds++;
+        if (position < from && !goesOn) this.rewinds++;
 
         // It only undid the moments since the last one.
         if (goesOn && position >= last.at) return;
@@ -193,10 +192,11 @@ export class Run {
         if (room.player.standing >= SAFE) {
             this.falling = false;
             this.last = null;
-            this.blockKeys();
+            this.blockKeys(ALL_KEYS);
             this.keepEcho();
         } else if (timeline.position === timeline.start) {
             this.restart();
+            this.blockKeys(ALL_KEYS);
         }
     }
 }

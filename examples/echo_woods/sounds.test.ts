@@ -34,6 +34,7 @@ const EVENTS: RoomEvent[] = [
     "open",
     "close",
     "fall",
+    "echoFall",
     "gate",
 ];
 

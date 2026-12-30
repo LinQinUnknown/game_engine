@@ -90,6 +90,7 @@ try {
     await checkCulling(page);
     await run("echo_woods");
     await checkEchoWoods(page);
+    await checkEchoWoodsTouch(browser, base);
     await run("iron_clash");
     await checkIronClash(page);
     await page.goto(
@@ -342,6 +343,78 @@ async function checkEchoWoods(page) {
     await hold("d", 3700, 100); // through the door that the echo keeps open
     assert.equal(await title.innerText(), "Step up");
     console.log("Checked the rewind and the echo of Echo Woods.");
+}
+
+// On a phone, held upright and sideways, the game and its buttons fit on the screen.
+async function checkEchoWoodsTouch(browser, base) {
+    const context = await browser.newContext({
+        viewport: { width: 375, height: 667 },
+        hasTouch: true,
+        isMobile: true,
+    });
+    const page = await context.newPage();
+    await page.clock.install({ time: new Date(0) });
+    await page.goto(
+        `${base}playground/examples/runner.html?module=/examples/echo_woods/echo_woods.ts`,
+    );
+    const canvas = page.locator("canvas");
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    await button("Room 5").waitFor();
+    await page.clock.pauseAt(new Date(60000));
+    const center = async (locator) => {
+        const { x, y, width, height } = await locator.boundingBox();
+        return { x: x + width / 2, y: y + height / 2 };
+    };
+    // The player is the only thing that's this light.
+    const findPlayer = () =>
+        canvas.evaluate((el) => {
+            const { data } = el
+                .getContext("2d")
+                .getImageData(0, 0, el.width, el.height);
+            const found = [];
+            for (let i = 0; i < data.length; i += 4)
+                if (data[i] > 230 && data[i + 1] > 220 && data[i + 2] > 190)
+                    found.push((i / 4) % el.width);
+            return found.reduce((sum, x) => sum + x, 0) / found.length;
+        });
+    const cdp = await context.newCDPSession(page);
+    const touch = async (type, ...touchPoints) => {
+        await cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+        await page.clock.runFor(200);
+        return findPlayer();
+    };
+    for (const [width, height] of [
+        [375, 667],
+        [667, 375],
+        [568, 320],
+    ]) {
+        await page.setViewportSize({ width, height });
+        await button("Room 2").tap();
+        await page.clock.runFor(100);
+        for (const locator of [
+            canvas,
+            ...["Left", "Right", "Rewind", "Drop", "Jump"].map(button),
+        ]) {
+            const box = await locator.boundingBox();
+            assert.ok(
+                box.x >= 0 &&
+                    box.y >= 0 &&
+                    box.x + box.width <= width + 0.5 &&
+                    box.y + box.height <= height + 0.5,
+                `${JSON.stringify(box)} doesn't fit in ${width} x ${height}`,
+            );
+        }
+        const start = await findPlayer();
+        const right = await touch("touchStart", await center(button("Right")));
+        assert.ok(right > start + 20, "Expected to walk to the right");
+        const left = await touch("touchMove", await center(button("Left")));
+        assert.ok(left < right - 10, "Expected to turn when the thumb slides");
+        const end = await touch("touchEnd");
+        await page.clock.runFor(200);
+        assert.equal(await findPlayer(), end);
+    }
+    await context.close();
+    console.log("Checked the touch buttons of Echo Woods on a phone.");
 }
 
 async function checkCulling(page) {

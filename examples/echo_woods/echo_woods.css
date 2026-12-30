@@ -39,31 +39,26 @@
 .EchoWoods .touch {
     display: none;
 }
-@media (pointer: coarse) {
-    .EchoWoods .touch {
-        display: flex;
-        gap: 8px;
-        padding: 12px 16px 0;
-    }
-    .EchoWoods .keys {
-        display: none;
-    }
-}
 .EchoWoods .touch button {
     flex: 1 1 48px;
     min-width: 48px;
     min-height: 56px;
     padding: 0;
+}
+.EchoWoods .touch :is(.arrows, button) {
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
 }
-.EchoWoods .touch button:active {
+.EchoWoods .touch :is(.held, [data-action]:active) {
     background: #3d5a66;
 }
-.EchoWoods .touch [data-action="right"] {
+.EchoWoods .arrows {
+    display: flex;
+    flex: 2 2 104px;
+    gap: 8px;
     margin-right: 12px;
 }
 .EchoWoods .help {
@@ -108,4 +103,84 @@
 .EchoWoods button[aria-current] {
     border-color: #ffe066;
     color: white;
+}
+@media (pointer: coarse) {
+    .EchoWoods .touch {
+        display: flex;
+        gap: 8px;
+        padding: 12px 16px 0;
+    }
+    .EchoWoods .keys {
+        display: none;
+    }
+}
+/* A phone held sideways: everything fits on the screen, with the buttons beside the room. */
+@media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
+    .EchoWoods {
+        display: grid;
+        grid-template:
+            "header header" 44px
+            "room room" auto
+            "help footer" 44px
+            / 1fr auto;
+        align-items: center;
+        width: 100%;
+    }
+    .EchoWoods header {
+        grid-area: header;
+        flex-wrap: nowrap;
+        padding: 0 12px;
+    }
+    .EchoWoods :is(header, footer) button {
+        padding: 4px 10px;
+    }
+    .EchoWoods .room {
+        grid-area: room;
+        /* As high as it fits. On a tiny screen the buttons cover its corners. */
+        width: min(640px, (100dvh - 88px) * 16 / 9, max(100vw - 256px, 400px));
+        margin-inline: auto;
+    }
+    .EchoWoods .touch {
+        z-index: 1;
+        display: grid;
+        grid-area: room;
+        grid-template:
+            ". . rewind rewind"
+            "arrows . drop jump"
+            / auto 1fr 54px 54px;
+        align-self: end;
+        padding: 0 6px 8px;
+        pointer-events: none; /* only its buttons */
+    }
+    .EchoWoods .touch button {
+        width: 100%;
+        opacity: 0.8;
+        pointer-events: auto;
+    }
+    .EchoWoods .arrows {
+        grid-area: arrows;
+        width: 116px;
+        margin: 0;
+        pointer-events: auto;
+    }
+    .EchoWoods [data-action="rewind"] {
+        grid-area: rewind;
+    }
+    .EchoWoods [data-action="down"] {
+        grid-area: drop;
+    }
+    .EchoWoods [data-action="jump"] {
+        grid-area: jump;
+    }
+    .EchoWoods .help {
+        grid-area: help;
+        padding: 0 12px;
+        font-size: 13px;
+        line-height: 1.3;
+    }
+    .EchoWoods footer {
+        grid-area: footer;
+        flex-wrap: nowrap;
+        padding: 0 12px 0 0;
+    }
 }
