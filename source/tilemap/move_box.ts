@@ -17,7 +17,8 @@ export interface ObstacleBox extends Box {
      * How far it has moved up (negative) or down in this step, or 0. Leave it out for something that never moves.
      *
      * Move a lift before the boxes that can stand on it. Then a box that was above it lands on it, even if it has risen
-     * past its feet. It doesn't lift a box into a ceiling, or into a solid box without a `dy`.
+     * past its feet. It also takes along a box that waits on the slope leading up to it, with a corner over it. It
+     * doesn't lift a box into a ceiling, or into a solid box without a `dy`.
      * To follow a lift down, move the rider down with it first or give the rider enough `snap` to reach it.
      */
     readonly dy?: number;
@@ -154,6 +155,7 @@ class Mover {
     private readonly map: TileMap;
     private readonly layers: readonly string[];
     private readonly boxes: readonly ObstacleBox[];
+    private readonly lifts: readonly ObstacleBox[]; // the ones that take this box along
     private readonly dropThrough: boolean;
     private readonly halfWidth: number;
     private readonly halfHeight: number;
@@ -193,6 +195,8 @@ class Mover {
                 );
             }
         }
+
+        this.lifts = boxes.filter((box) => this.isLiftedBy(box, args.dx)); // from the start position
     }
 
     moveX(to: number) {
@@ -390,7 +394,7 @@ class Mover {
                 this.isUnder(box, this.start) ||
                 this.isFloorAhead(box, direction) ||
                 y + height / 2 <= top ||
-                this.liftedBy(box) ||
+                this.lifts.includes(box) ||
                 direction * (x - from) + width / 2 <= TOUCH // it's behind
             ) {
                 continue;
@@ -477,7 +481,7 @@ class Mover {
 
         const bottom = result.y + this.halfHeight;
         const end = this.landed ? bottom : to + this.halfHeight;
-        const floor = this.findFloor(bottom, end);
+        const floor = this.findFloor(bottom, end, end + this.snap);
 
         if (floor) {
             result.y = floor.y - this.halfHeight;
@@ -493,20 +497,25 @@ class Mover {
         result.ground = below ? below.ground : null;
     }
 
-    /** Whether the slope below its middle goes up to the top of a tile in the same line, without a step. */
-    private leadsUp(slope: TileSlope, line: number, column: number) {
-        const { tileWidth, tileHeight } = this.map;
+    /** Whether the slope below its middle goes up to the top of something in another column, without a step. */
+    private leadsUp(
+        slope: TileSlope,
+        line: number,
+        column: number,
+        top: number,
+    ) {
         const direction = slope.right > slope.left ? 1 : -1;
+        const middle = Math.floor(this.result.x / this.map.tileWidth);
 
         return (
-            direction * (column - Math.floor(this.result.x / tileWidth)) > 0 &&
+            direction * (column - middle) > 0 &&
             this.getReach(direction, column, this.getSurface(slope, line)) <=
-                line * tileHeight + TOUCH
+                top + TOUCH
         );
     }
 
-    /** The first thing to stand on between two heights. */
-    private findFloor(from: number, to: number) {
+    /** The first thing to stand on between two heights. A snap can go on from there, until `reach`. */
+    private findFloor(from: number, to: number, reach = to) {
         const { tileWidth, tileHeight } = this.map;
         const [first, last] = this.columns();
         const middle = Math.floor(this.result.x / tileWidth);
@@ -520,13 +529,14 @@ class Mover {
             line++
         ) {
             const slope = this.getSlope(middle, line);
+            const top = line * tileHeight;
 
             for (let column = first; column <= last; column++) {
                 // Its middle is on a slope, and its corner in the tile that the slope leads up to.
-                if (slope && this.leadsUp(slope, line, column)) continue;
+                if (slope && this.leadsUp(slope, line, column, top)) continue;
 
                 if (this.isFloor(column, line)) {
-                    y = line * tileHeight;
+                    y = top;
                     break;
                 }
             }
@@ -560,11 +570,10 @@ class Mover {
                 top <= to + TOUCH &&
                 !(box.oneWay && this.dropThrough) &&
                 this.isAcross(box) &&
-                // As with tiles, the middle of the rider follows the ramp even while a corner is over the box.
-                !this.leadsToBox(middle, box) &&
+                !this.stepsOff(box, reach) &&
                 // A ledge already passed in another part of the move can't catch it from below.
                 (from <= top + TOUCH ||
-                    (this.liftedBy(box) && this.canRise(top, box)))
+                    (this.lifts.includes(box) && this.canRise(top, box)))
             ) {
                 y = top;
                 ground = box;
@@ -572,6 +581,37 @@ class Mover {
         }
 
         return y === Infinity ? null : { y, ground };
+    }
+
+    /**
+     * If this box steps off another one onto the slope under its middle, even with a corner still over it. That's how
+     * it leaves a tile too. A lift holds what stands on its edge while it moves, and once it stops, until that walks
+     * off with the slope in reach.
+     */
+    private stepsOff(box: ObstacleBox, reach: number) {
+        if (box.dy) return false;
+
+        const { tileWidth, tileHeight } = this.map;
+        const top = box.y - box.height / 2;
+        const column = Math.floor(this.result.x / tileWidth);
+        const line = Math.floor((top + TOUCH) / tileHeight);
+        const slope = this.getSlope(column, line);
+        if (!slope) return false;
+
+        const direction = slope.right > slope.left ? 1 : -1;
+        const near = this.getNearColumn(box, direction);
+        if (!this.leadsUp(slope, line, near, top)) return false;
+        if (box.dy === undefined) return true;
+
+        const { x, y } = this.start;
+        const wasOnEdge =
+            Math.floor(x / tileWidth) === column &&
+            Math.abs(y + this.halfHeight - top) <= TOUCH &&
+            this.isAcross(box, x);
+        const walksOff = direction * (this.result.x - x) < 0;
+        const inReach = this.getSurface(slope, line) <= reach + TOUCH;
+
+        return !wasOnEdge || (walksOff && inReach);
     }
 
     private rise(to: number) {
@@ -619,7 +659,7 @@ class Mover {
                 box !== support &&
                 !box.oneWay &&
                 bottom > Math.max(y, limit) &&
-                !this.liftedBy(box) &&
+                !this.lifts.includes(box) &&
                 this.isUnder(box) &&
                 !this.isFloorAhead(
                     box,
@@ -694,16 +734,23 @@ class Mover {
         );
     }
 
-    /** A lift that moved through the feet of a box above it is a floor, even before the vertical pass. */
-    private liftedBy(box: ObstacleBox) {
-        const dy = box.dy ?? 0;
+    /**
+     * If a box has risen through the feet of this one, so that it's a floor even before the vertical pass. It also
+     * takes along what's on the slope that led up to it, where the feet were lower than its top, unless that walks away.
+     */
+    private isLiftedBy(box: ObstacleBox, dx: number) {
+        const { dy = 0 } = box;
         const top = box.y - box.height / 2;
         const bottom = this.start.y + this.halfHeight;
+        const direction = box.x > this.start.x ? 1 : -1;
+
         return (
             dy < 0 &&
             top < bottom + TOUCH &&
-            bottom <= top - dy + TOUCH &&
-            this.isAcross(box, this.start.x)
+            this.isAcross(box) &&
+            (bottom <= top - dy + TOUCH ||
+                (direction * dx >= 0 &&
+                    this.isFloorAhead({ ...box, y: box.y - dy }, direction)))
         );
     }
 
@@ -711,11 +758,10 @@ class Mover {
     ride() {
         const { result } = this;
 
-        for (const box of this.boxes) {
+        for (const box of this.lifts) {
             const top = box.y - box.height / 2;
             if (
                 top < result.y + this.halfHeight - TOUCH &&
-                this.liftedBy(box) &&
                 !(box.oneWay && this.dropThrough) &&
                 this.isAcross(box) &&
                 this.canRise(top, box)

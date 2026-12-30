@@ -1,7 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { asciiMap } from "../../tests/tile_map";
 import { seededRandom } from "../random";
-import { moveBox, type MoveBoxArgs, type MoveBoxResult } from "./move_box";
+import {
+    moveBox,
+    type MoveBoxArgs,
+    type MoveBoxResult,
+    type ObstacleBox,
+} from "./move_box";
 import { TileMap } from "./tile_map";
 
 const SIZE = { width: 20, height: 44 };
@@ -858,6 +863,178 @@ describe("slopes", () => {
                 y: y - 16 - SIZE.height / 2,
                 ground: block,
             });
+        },
+    );
+
+    describe("a lift at the end of a slope", () => {
+        const map = asciiMap([".....", "./...", "#####"]); // the slope ends at x 64, at a height of 32
+        const lift = (top: number, dy: number) => ({
+            x: 80,
+            y: top + 4,
+            width: 32,
+            height: 8,
+            dy,
+        });
+        /** Move a rider with a corner over the lift. */
+        const ride = (x: number, feet: number, ground: ObstacleBox, dx = 0) => {
+            const box = { x, y: feet - 12, width: 20, height: 24 };
+            const args = { map, layers: "ground", box, dx, dy: 0.5 };
+            const result = moveBox({ ...args, snap: 5, boxes: [ground] });
+            return { feet: result.y + 12, ground: result.ground };
+        };
+
+        test("picks up a rider that waits on the slope", () => {
+            const rising = lift(36, -2);
+            expect(ride(58, 38, rising)).toEqual({ feet: 36, ground: rising });
+        });
+
+        test("carries a rider on its edge down to the slope", () => {
+            let feet = 31;
+            for (const top of [33, 35, 37, 39]) {
+                const ground = lift(top, 2);
+                expect(ride(56, feet, ground)).toEqual({ feet: top, ground });
+                feet = top;
+            }
+            expect(ride(56, feet, lift(41, 2))).toEqual({
+                feet: 40,
+                ground: "slope",
+            });
+        });
+
+        test("keeps a rider on its edge when it stops, until it walks off", () => {
+            const still = lift(32, 0);
+            const onLift = { feet: 32, ground: still };
+            expect(ride(56, 32, still)).toEqual(onLift);
+            expect(ride(60, 32, still)).toEqual(onLift);
+            expect(ride(60, 32, still, 1)).toEqual(onLift);
+            expect(ride(60, 32, still, -1)).toEqual({
+                feet: 37,
+                ground: "slope",
+            });
+            // the slope is too far down
+            expect(ride(56, 32, still, -1)).toEqual(onLift);
+        });
+
+        test.each([false, true])(
+            "takes along a rider on the slope that leads up to it (one-way: %s)",
+            (oneWay) => {
+                const rising = { ...lift(30, -2), oneWay };
+                expect(ride(60, 36, rising)).toEqual({
+                    feet: 30,
+                    ground: rising,
+                });
+            },
+        );
+
+        test("leaves a rider that walks away from it on the slope", () => {
+            const rising = lift(30, -2);
+            expect(ride(60, 36, rising, -1)).toEqual({
+                feet: 37,
+                ground: "slope",
+            });
+            expect(ride(60, 36, rising, 1)).toEqual({
+                feet: 30,
+                ground: rising,
+            });
+        });
+
+        test("leaves a rider on the slope when it was higher than the end of that", () => {
+            const rising = { ...lift(26, -2), oneWay: true };
+            expect(ride(60, 36, rising)).toEqual({ feet: 36, ground: "slope" });
+        });
+    });
+
+    describe("the corner of a box at the end of a slope", () => {
+        const block = { x: 80, y: 48, width: 32, height: 32 }; // its top is where the slope ends
+        const rows = (tile: string) => [".....", `./${tile}..`, "#####"];
+        /** Fall by 6 until a corner is over the block, where the slope is at a height of 40. */
+        const fall = (
+            feet: number,
+            tile: string,
+            boxes?: ObstacleBox[],
+            dx = 0,
+        ) =>
+            moveBox({
+                map: asciiMap(rows(tile)),
+                layers: "ground",
+                box: { x: 56 - dx, y: feet - 12, width: 20, height: 24 },
+                dx,
+                dy: 6,
+                boxes,
+            });
+
+        test.each([
+            ["fixed", block],
+            ["at rest", { ...block, dy: 0 }],
+        ])("doesn't catch what falls on the slope, when it's %s", (_, box) => {
+            const onTile = fall(30, "#");
+            expect(onTile).toMatchObject({ y: 24, ground: null });
+            expect(fall(30, ".", [box])).toEqual(onTile);
+        });
+
+        test("only holds what's level with it when it can have carried it there", () => {
+            const lift = { ...block, dy: 0 };
+            const onTile = fall(32, "#");
+            expect(onTile).toMatchObject({ y: 26, ground: null });
+            expect(fall(32, ".", [block])).toEqual(onTile);
+            expect(fall(32, ".", [lift])).toMatchObject({
+                y: 20,
+                ground: lift,
+            });
+            // it wasn't over the lift before
+            expect(fall(32, ".", [lift], 5)).toEqual(onTile);
+        });
+
+        test.each([56, 40])(
+            "a box under the slope still holds what's in the slope, at x %i",
+            (x) => {
+                const map = asciiMap([".....", "./...", "....."]);
+                const under = { x: 48, y: 78, width: 32, height: 32 };
+                const box = { x, y: 48, width: 20, height: 24 };
+                const args = { map, layers: "ground", box, dx: 0, dy: 6 };
+                expect(moveBox({ ...args, boxes: [under] })).toMatchObject({
+                    y: 50,
+                    ground: under,
+                });
+            },
+        );
+
+        test("holds what's level with it at the low end, as a tile does", () => {
+            const stand = (tile: string, boxes?: ObstacleBox[]) =>
+                moveBox({
+                    map: asciiMap([".....", "./...", `${tile}.###`]),
+                    layers: "ground",
+                    box: { x: 36, y: 52, width: 20, height: 24 },
+                    dx: 0,
+                    dy: 1,
+                    boxes,
+                });
+            const low = { x: 16, y: 80, width: 32, height: 32 };
+            expect(stand("#")).toMatchObject({ y: 52, ground: "tile" });
+            expect(stand(".", [low])).toMatchObject({ y: 52, ground: low });
+        });
+    });
+
+    test.each([
+        [3, ["slope", null, null, null]],
+        [5, [null, null, null, null]],
+    ])(
+        "walks off a box at rest onto a slope without a snap as off a tile, by %i px",
+        (speed, grounds) => {
+            const block = { x: 80, y: 48, width: 32, height: 32, dy: 0 };
+            const rows = (tile: string) => [".....", `./${tile}..`, "#####"];
+            const walkOff = (map: TileMap, boxes?: ObstacleBox[]) => {
+                let box = { x: 66, y: 20, width: 20, height: 24 };
+                return grounds.map(() => {
+                    const args = { map, layers: "ground", box, boxes };
+                    const result = moveBox({ ...args, dx: -speed, dy: 1 });
+                    box = { ...box, x: result.x, y: result.y };
+                    return result;
+                });
+            };
+            const offTile = walkOff(asciiMap(rows("#")));
+            expect(offTile.map(({ ground }) => ground)).toEqual(grounds);
+            expect(walkOff(asciiMap(rows(".")), [block])).toEqual(offTile);
         },
     );
 

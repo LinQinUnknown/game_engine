@@ -967,7 +967,7 @@ A tile mirrored in Tiled mirrors its slope too. A slope that's turned or upside 
 
 Pass crates, lifts or other characters in `boxes`. Move the lowest one first. Give each moving box its new position and how far it moved vertically in `dy` (0 if it stayed at the same height). Leave out `dy` for a fixed box.
 
-- A rising lift takes along what's stacked on it.
+- A rising lift takes along what's stacked on it, and what waits at the top of a slope with a corner over it.
 - To follow a lift down, give the rider enough `snap` to reach it. If the lift drops 10 pixels, use `snap: 10` while standing on it. Leave out `snap` when jumping.
 - To carry the rider sideways, first call `moveBox()` for the rider with the lift's `dx` and `dy: 0`, then move the rider from that position. You can carry it down the same way with the lift's `dy` instead of using `snap`. Check that the rider's previous `ground` was the lift before carrying it.
 
