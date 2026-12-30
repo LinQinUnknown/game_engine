@@ -115,6 +115,26 @@ describe("Keyboard", function () {
         expect(controls.isHeld("left")).toBe(false);
     });
 
+    test("wasPressed() lasts one update, even when that fails", function () {
+        const shots = vi.fn(() => {
+            throw new Error("no bullets");
+        });
+        const shoot = () => {
+            if (controls.wasPressed("fire")) shots();
+        };
+        Game.addToGameLoop(shoot);
+        key("keydown", "Space");
+
+        try {
+            expect(() => Game.step(1 / 60)).toThrow("no bullets");
+            expect(() => Game.step(1 / 60)).not.toThrow();
+        } finally {
+            Game.removeFromGameLoop(shoot);
+        }
+        expect(shots).toHaveBeenCalledTimes(1);
+        expect(controls.isHeld("fire")).toBe(true);
+    });
+
     test("wasPressed() and wasReleased() last one update, and a quick tap between two updates isn't lost", function () {
         key("keydown", "Space");
         key("keyup", "Space");

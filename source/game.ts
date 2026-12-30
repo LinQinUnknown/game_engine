@@ -1145,7 +1145,14 @@ function canvasToUpdate() {
  * @param deltaTime Time elapsed since the last update (in seconds).
  */
 function updateLogic(deltaTime: number) {
-    _deferSceneChanges(() => runLogic(deltaTime));
+    _deferSceneChanges(() => {
+        try {
+            runLogic(deltaTime);
+        } finally {
+            // the key presses/releases were seen by this update, even when it fails
+            Keyboard._endUpdate(deltaTime);
+        }
+    });
 }
 
 function runLogic(deltaTime: number) {
@@ -1174,9 +1181,6 @@ function runLogic(deltaTime: number) {
 
     // destroy the deferred elements
     _flushDestroyed();
-
-    // the key presses/releases were seen by this update
-    Keyboard._endUpdate(deltaTime);
 }
 
 /**
