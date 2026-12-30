@@ -243,6 +243,23 @@ describe("@drk4/game-engine/testing", function () {
         expect(event.defaultPrevented).toBe(false);
     });
 
+    test("resetGame() leaves nothing either when the exit() of a scene fails", async function () {
+        await startGame();
+
+        const scene = new Game.Scene();
+        const target = { x: 0 };
+        scene.exit = () => {
+            throw new Error("exit failed");
+        };
+        Game.setScene(scene);
+        new Tween(target).to({ x: 100 }, 1).start();
+        Preload.DATA["level"] = { cars: 3 };
+
+        expect(() => resetGame()).toThrow("exit failed");
+        expect(Tween.getTween(target)).toBe(null);
+        expect(Object.keys(Preload.DATA)).toEqual([]);
+    });
+
     test("resetGame() forgets how the focus moved, so a key of a test doesn't make a button of the next one reached with the keyboard", function () {
         const button = document.createElement("button");
         document.body.appendChild(button);

@@ -158,15 +158,19 @@ export function stubAnimationFrames() {
  * so a test that loads files should wait for them (`await preload.loadManifest(...)`).
  */
 export function resetGame() {
-    Game._reset();
-    Tween.removeAll();
-    Keyboard._reset();
-    Sound.setPauseWhenHidden(true);
-    Sound.setGlobalGain(1);
-    Sound.resetGroupGains();
+    try {
+        Game._reset();
+    } finally {
+        // also when the scene's `exit()` throws
+        Tween.removeAll();
+        Keyboard._reset();
+        Sound.setPauseWhenHidden(true);
+        Sound.setGlobalGain(1);
+        Sound.resetGroupGains();
 
-    for (const id of Object.keys(Preload.DATA)) {
-        delete Preload.DATA[id];
+        for (const id of Object.keys(Preload.DATA)) {
+            delete Preload.DATA[id];
+        }
     }
 }
 
