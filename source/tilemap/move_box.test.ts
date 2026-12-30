@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { asciiMap } from "../../tests/tile_map";
+import { seededRandom } from "../random";
 import { moveBox, type MoveBoxArgs, type MoveBoxResult } from "./move_box";
 import { TileMap } from "./tile_map";
 
@@ -315,6 +316,48 @@ describe("other boxes", () => {
             move(ceiling, [60, 154], [0, 0.5], { boxes: [lower] }),
         ).toMatchObject({ y: 148, ground: lower });
     });
+
+    test.each([
+        ["one-way", true],
+        ["solid", false],
+    ])("a %s box that rises faster takes it along", (_name, oneWay) => {
+        const rising = { ...SIZE, x: 100, y: 70, dy: -10, oneWay }; // its top went from 58 to 48
+        const boxes = [rising];
+        expect(move(floor, [100, 34], [0, -3], { boxes })).toMatchObject({
+            y: 26,
+            ground: rising,
+        });
+        // it's still higher
+        expect(move(floor, [100, 34], [0, -12], { boxes })).toMatchObject({
+            y: 22,
+            ground: null,
+        });
+    });
+
+    test("a one-way box that rises faster doesn't take it along from below, or when it drops through", () => {
+        const boxes = [{ ...SIZE, x: 100, y: 70, dy: -10, oneWay: true }];
+        expect(move(floor, [100, 48], [0, -3], { boxes })).toMatchObject({
+            y: 45,
+            ground: null,
+        });
+        expect(
+            move(floor, [100, 34], [0, -3], { boxes, dropThrough: true }),
+        ).toMatchObject({ y: 31, ground: null });
+    });
+
+    test("a small box lands on another one over a slope", () => {
+        const map = asciiMap(["....", "./..", "####"]);
+        const below = { x: 40, y: 52, width: 12, height: 8 }; // its top is at 48
+        const result = moveBox({
+            map,
+            layers: "ground",
+            box: { x: 40, y: 40, width: 12, height: 12 },
+            dx: 0,
+            dy: 4,
+            boxes: [below],
+        });
+        expect(result).toMatchObject({ y: 42, ground: below });
+    });
 });
 
 describe("slopes", () => {
@@ -500,6 +543,138 @@ describe("slopes", () => {
         expect(steps.every(({ right }) => !right)).toBe(true);
         expect(steps.at(-1)?.ground).toBeNull();
         expect(steps.at(-1)?.x).toBeCloseTo(126);
+    });
+
+    test.each<[string, string, -1 | 1]>([
+        ["left", "####/#######", -1],
+        ["right", "#######\\####", 1],
+    ])(
+        "a jump to the %s stops at the wall at the low side of a slope",
+        (_name, row, direction) => {
+            const map = asciiMap(["............", row, "############"]);
+            for (let start = 172; start < 330; start++) {
+                let x = direction < 0 ? start : map.width - start;
+                let y = 32 - 22;
+                let speedY = -8;
+                let snap = 0;
+                for (let step = 0; step < 90; step++) {
+                    const last = move(
+                        map,
+                        [x, y],
+                        [(direction * 200) / 60, speedY],
+                        { snap },
+                    );
+                    ({ x, y } = last);
+                    snap = last.ground ? 5 : 0;
+                    speedY = (last.ground ? 0 : speedY) + 1400 / 3600;
+                    expect(
+                        map.getTileAt("ground", x, y + 21)?.collision,
+                        `from ${start}, step ${step}`,
+                    ).not.toBe("solid");
+                }
+            }
+        },
+    );
+
+    test("stops at a step at the high side of a slope", () => {
+        const map = asciiMap(["......", "......", "..a###", "######"]);
+        let last = move(map, [40, 74], [3.2, 0.5], { snap: 4 });
+        for (let step = 0; step < 40; step++)
+            last = move(map, [last.x, last.y], [3.2, 0.5], { snap: 4 });
+        expect(last).toMatchObject({ x: 86, right: true, ground: "slope" });
+    });
+
+    test.each([
+        [40, 20],
+        [40, 16],
+        [48, 16],
+        [70, 40],
+        [12, 12],
+    ])("a box of %d x %d walks up and down steep slopes", (width, height) => {
+        const map = asciiMap([
+            "..............",
+            "..............",
+            "..../####\\....",
+            ".../######\\...",
+            "##############",
+        ]);
+        const size = { width, height };
+        for (const direction of [1, -1]) {
+            let x = direction > 0 ? 50 : map.width - 50;
+            let y = 4 * 32 - height / 2;
+            let highest = y;
+            for (let step = 0; step < 110; step++) {
+                const last = moveBox({
+                    map,
+                    layers: "ground",
+                    box: { x, y, ...size },
+                    dx: direction * 3.2,
+                    dy: 0.5,
+                    snap: 5,
+                });
+                expect(last.ground, `step ${step}`).not.toBeNull();
+                expect(last.x, `step ${step}`).toBeCloseTo(x + direction * 3.2);
+                ({ x, y } = last);
+                highest = Math.min(highest, y);
+            }
+            expect(highest + height / 2).toBeCloseTo(2 * 32);
+            expect(y + height / 2).toBeCloseTo(4 * 32);
+        }
+    });
+
+    test("never gets into the ground of a random landscape", () => {
+        const random = seededRandom(5);
+        for (let round = 0; round < 400; round++) {
+            // columns of solid tiles, with a slope on top of some of them
+            const columns = Array.from({ length: 16 }, () => ({
+                height: 1 + Math.floor(random.next() * 3),
+                slope: "..../\\ab"[Math.floor(random.next() * 8)],
+            }));
+            const rows = Array.from({ length: 8 }, (_, line) =>
+                columns
+                    .map(({ height, slope }) =>
+                        line >= 8 - height
+                            ? "#"
+                            : line === 7 - height
+                              ? slope
+                              : ".",
+                    )
+                    .join(""),
+            );
+            const map = asciiMap(rows);
+            const speed = [3.2, 9, 20][round % 3];
+            const [width, height] = [
+                [20, 44],
+                [40, 16],
+                [12, 12],
+                [70, 40],
+            ][round % 4];
+            let box = { x: 40 + random.next() * 430, y: 40 };
+            let speedY = 0;
+            let direction = 1;
+            let onGround = false;
+            for (let step = 0; step < 200; step++) {
+                if (random.next() < 0.05) direction = -direction;
+                const jumps = onGround && random.next() < 0.1;
+                speedY = jumps ? -9 : Math.min(12, speedY + 0.5);
+                const { x, y, ground } = moveBox({
+                    map,
+                    layers: "ground",
+                    box: { ...box, width, height },
+                    dx: direction * speed,
+                    dy: speedY,
+                    snap: onGround && !jumps ? speed + 1 : 0,
+                });
+                const tile = map.getTileAt("ground", x, y + height / 2 - 0.01);
+                if (tile?.collision === "solid")
+                    throw new Error(
+                        `${width} x ${height} in the ground at ${x}, ${y} from ${box.x}, ${box.y}:\n${rows.join("\n")}`,
+                    );
+                box = x < 0 || x > 512 ? { x: 256, y: 40 } : { x, y };
+                onGround = ground !== null;
+                if (onGround) speedY = 0;
+            }
+        }
     });
 });
 

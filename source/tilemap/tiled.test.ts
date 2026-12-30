@@ -93,6 +93,16 @@ describe("parseTiledMap()", () => {
         expect(ramp.y).toBeCloseTo(96);
     });
 
+    test("moves the objects by the offset of their layer", () => {
+        const [, , things] = map.layers;
+        const { objects } = parseTiledMap({
+            ...embedded,
+            layers: [{ ...things, offsetx: 100, offsety: 50 }],
+        });
+        expect(objects[0]).toMatchObject({ x: 164, y: 130 });
+        expect(objects[1]).toMatchObject({ x: 110, y: 70 });
+    });
+
     test("reads the type of an object from Tiled 1.9, which named it class", () => {
         const { objects } = parseTiledMap({
             ...embedded,

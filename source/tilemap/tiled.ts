@@ -1,3 +1,4 @@
+import type { Vector } from "../vector.js";
 import { TileMap, type TileMapLayer, type TileMapObject } from "./tile_map.js";
 import {
     TileSet,
@@ -67,8 +68,14 @@ export function parseTiledMap(
         if (layer.type === "tilelayer") {
             layers.push(readLayer(layer, name));
         } else if (layer.type === "objectgroup") {
+            const what = `layer "${name}"`;
+            const offset = {
+                x: getNumber(layer, "offsetx", what, 0),
+                y: getNumber(layer, "offsety", what, 0),
+            };
+
             for (const object of getList(layer, "objects", `layer "${name}"`)) {
-                objects.push(readObject(object, name));
+                objects.push(readObject(object, name, offset));
             }
         } else {
             throw new Error(
@@ -199,7 +206,11 @@ function readLayer(json: Json, name: string): TileMapLayer {
     };
 }
 
-function readObject(json: Json, layer: string): TileMapObject {
+function readObject(
+    json: Json,
+    layer: string,
+    offset: Vector, // of the layer
+): TileMapObject {
     const what = `object ${String(json.id)} of the layer "${layer}"`;
 
     if (json.template !== undefined) {
@@ -221,8 +232,8 @@ function readObject(json: Json, layer: string): TileMapObject {
         name: getText(json, "name"),
         type: getText(json, "type") || getText(json, "class"),
         layer,
-        x: getNumber(json, "x", what) + x * cos - y * sin,
-        y: getNumber(json, "y", what) + x * sin + y * cos,
+        x: getNumber(json, "x", what) + offset.x + x * cos - y * sin,
+        y: getNumber(json, "y", what) + offset.y + x * sin + y * cos,
         width,
         height,
         rotation,

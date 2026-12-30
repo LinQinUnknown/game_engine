@@ -802,7 +802,7 @@ Use `canvas.debug.showBounds` and `canvas.debug.showOrigins` independently for a
 
 Build levels in the [Tiled](https://www.mapeditor.org/) editor, draw them with `Game.TileLayer`, and move characters through them with `Game.moveBox()`. Export the map from Tiled as JSON, with the tileset embedded in it.
 
-This is a complete platformer character. In the map, the layer `ground` has the tiles, and an object of the type `start` says where the player starts:
+This is a complete platformer character. In the map, the layer `ground` has the tiles, and a point of the type `start` is where the player's feet are at the start:
 
 ```ts
 await Game.init({ container: document.body, width: 640, height: 360 });
@@ -828,7 +828,7 @@ Game.addElement(new Game.TileLayer({ map, layer: "ground", images }));
 const start = map.objects.find(({ type }) => type === "start");
 const player = new Game.Rectangle({
     x: start?.x ?? 100,
-    y: start?.y ?? 100,
+    y: (start?.y ?? 100) - 20, // From the feet to the center.
     width: 20,
     height: 40,
     color: "seagreen",
@@ -890,7 +890,10 @@ Read a tile with `map.getTile()` and change it with `map.setTile()`, which shows
 - Only orthogonal maps with a fixed size work. Set **Tile Layer Format** to CSV. Groups, image layers, templates and tilesets made of separate images aren't supported. `parseTiledMap()` throws an error that says what to change.
 - A tileset in its own file has to be exported as JSON too. Pass it in `tileSets`, by the path the map has for it.
 - Animated tiles and collision shapes from Tiled's editor are left out, and so are the parallax and the tint of a layer. Set `parallax` on the `TileLayer`.
-- `moveBox()` ignores the offset of a layer. Leave it at 0 for the layers that stop things.
+- `moveBox()` throws an error for a layer with an offset. Leave it at 0 for the layers that stop things.
+- `moveBox()` doesn't push a box out of a tile that it starts in. With its feet in the floor, it falls through.
+- A box that walks off the high side of a slope with nothing behind it ends up partly inside of the slope, and can only leave it the other way.
+- Polygons, polylines and ellipses only give their position and size. An object made from a tile has to be aligned at its bottom left, which is the default in Tiled.
 - The edges of tiles are drawn on whole pixels, as Safari shows lines between them otherwise. A tile can be up to half a pixel away from an element in the same position.
 - A layer only draws the tiles in view. Inside a container, scaled or rotated, it draws all of them, and Safari can show lines between them.
 
