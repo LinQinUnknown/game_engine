@@ -32,18 +32,12 @@ const SPAWN_INTERVAL = 0.7; // seconds between the monsters of a wave
 const FIRST_BREAK = 10; // seconds before the first wave (to place the first gems)
 const WAVE_BREAK = 5; // seconds between a wave that's gone and the next one
 
-let towers: (Tower | null)[][]; // the gems' towers, by line and column
 // Build on grass by default, select a pair with Merge, or pick a source gem directly.
 type Selection = Tower | "merge" | null;
-let selection: Selection = null;
-let gem: GemColor = "red"; // the color of the next gem to place
-let toSpawn: MonsterKind[] = []; // the monsters of the wave that didn't come in yet
-let spawnTimer = 0;
-let breakTimer = 0; // until the next wave
-let over = false;
 
+let gem: GemColor = "red"; // the color of the next gem to place
 let menu: ReturnType<typeof createMenu>;
-let portals: Game.Light[] = [];
+let play: Play;
 
 runOnLoad(async function () {
     await Game.init({
@@ -63,87 +57,285 @@ runOnLoad(async function () {
 
     canvas.ambientLight = AMBIENT;
 
-    // where the monsters come from, and where they go (a light that pulses at each end of the path)
-    const spawn = tileCenter(SPAWN.column, SPAWN.line);
-    const exit = tileCenter(EXIT.column, EXIT.line);
-
-    portals = [
-        new Game.Light({
-            x: spawn.x - TILE / 2,
-            y: spawn.y,
-            radius: 70,
-            color: "#b46cff",
-        }),
-        new Game.Light({
-            x: exit.x + TILE / 2,
-            y: exit.y,
-            radius: 70,
-            color: "#ff4646",
-        }),
-    ];
-
-    // drawn in this order
-    Game.addElement(new Field());
-    Game.addElement(portals);
-    Game.addElement([world.towers, world.monsters, world.bolts, world.effects]);
-
-    for (const portal of portals) {
-        pulse(portal);
-    }
-
-    menu = createMenu((action) => {
-        if (over) {
-            return;
-        }
-        if (action === "merge") {
-            select("merge");
-        } else {
-            gem = action;
-            select(null);
-        }
-    }, startWave);
-    world.changed = () => {
-        menu.updateStats();
-        if (world.lives <= 0) {
-            gameOver();
-        }
-    };
+    menu = createMenu(
+        (action) => play.choose(action),
+        () => play.startWave(),
+    );
     start();
-
-    Game.getCanvasContainer().addEventListener("click", onClick);
-    window.addEventListener("keydown", function (event) {
-        if (event.key === "Escape") {
-            select(null);
-        }
-    });
-    Game.addToGameLoop(update);
 });
 
 /**
  * Start a game: an empty field, and a while before the first wave.
  */
 function start() {
-    // the last game's elements (their tweens stop with them)
-    for (const container of [
-        world.towers,
-        world.monsters,
-        world.bolts,
-        world.effects,
-    ]) {
-        container.destroyAllChildren();
+    play = new Play();
+    Game.setScene(play);
+}
+
+/** One game, until the lives run out. */
+class Play extends Game.Scene {
+    // the gems' towers, by line and column
+    private readonly towers: (Tower | null)[][] = Array.from(
+        { length: ROWS },
+        () => new Array(COLUMNS).fill(null),
+    );
+    private selection: Selection = null;
+    private toSpawn: MonsterKind[] = []; // the monsters of the wave that didn't come in yet
+    private spawnTimer = 0;
+    private breakTimer = FIRST_BREAK; // until the next wave
+
+    override enter() {
+        // where the monsters come from, and where they go (a light that pulses at each end of the path)
+        const spawn = tileCenter(SPAWN.column, SPAWN.line);
+        const exit = tileCenter(EXIT.column, EXIT.line);
+        const portals = [
+            new Game.Light({
+                x: spawn.x - TILE / 2,
+                y: spawn.y,
+                radius: 70,
+                color: "#b46cff",
+            }),
+            new Game.Light({
+                x: exit.x + TILE / 2,
+                y: exit.y,
+                radius: 70,
+                color: "#ff4646",
+            }),
+        ];
+
+        world.towers = new Game.Container();
+        world.monsters = new Game.Container();
+        world.bolts = new Game.Container();
+        world.effects = new Game.Container();
+        world.mana = START_MANA;
+        world.lives = START_LIVES;
+        world.wave = 0;
+        world.changed = () => {
+            menu.updateStats();
+            if (world.lives <= 0) {
+                this.gameOver();
+            }
+        };
+
+        // drawn in this order
+        this.addElement([
+            new Field(),
+            ...portals,
+            world.towers,
+            world.monsters,
+            world.bolts,
+            world.effects,
+        ]);
+
+        for (const portal of portals) {
+            pulse(portal);
+        }
+
+        this.select(null);
+        menu.setCountdown(this.breakTimer);
+        world.changed();
+
+        this.listen(Game.getCanvasContainer(), "click", (event) =>
+            this.onClick(event),
+        );
+        this.listen(window, "keydown", (event) => {
+            if (event.key === "Escape") {
+                this.select(null);
+            }
+        });
+        this.addToGameLoop((deltaTime) => this.update(deltaTime));
     }
 
-    towers = Array.from({ length: ROWS }, () => new Array(COLUMNS).fill(null));
-    select(null);
-    toSpawn = [];
-    spawnTimer = 0;
-    breakTimer = FIRST_BREAK;
-    menu.setCountdown(breakTimer);
-    over = false;
-    world.mana = START_MANA;
-    world.lives = START_LIVES;
-    world.wave = 0;
-    world.changed();
+    /** Pick what the next click does: place a gem of a color, or merge two. */
+    choose(action: GemColor | "merge") {
+        if (this.paused) {
+            return;
+        }
+
+        if (action === "merge") {
+            this.select("merge");
+        } else {
+            gem = action;
+            this.select(null);
+        }
+    }
+
+    /**
+     * Send the next wave (the ones that didn't come in yet still come).
+     */
+    startWave() {
+        if (this.paused) {
+            return;
+        }
+
+        world.wave++;
+        this.toSpawn.push(...waveMonsters(world.wave));
+        this.breakTimer = WAVE_BREAK;
+        menu.setCountdown(0);
+        world.changed();
+    }
+
+    private update(deltaTime: number) {
+        if (this.toSpawn.length > 0) {
+            this.spawnTimer -= deltaTime;
+
+            if (this.spawnTimer <= 0) {
+                const kind = this.toSpawn.shift();
+
+                if (kind !== undefined) {
+                    world.monsters.addChild(new Monster(kind));
+                }
+
+                this.spawnTimer = SPAWN_INTERVAL;
+            }
+        }
+        // the wave is gone: the next one comes after a break (or when the button is clicked)
+        else if (world.monsters.getAllChildren().length === 0) {
+            this.breakTimer -= deltaTime;
+
+            if (this.breakTimer <= 0) {
+                this.startWave();
+            } else {
+                menu.setCountdown(Math.ceil(this.breakTimer));
+            }
+        }
+    }
+
+    /**
+     * A click on a gem starts a merge even when a build color is active.
+     */
+    private onClick(event: MouseEvent) {
+        if (this.paused) {
+            return;
+        }
+
+        // The board scales down with the example's iframe.
+        const { x, y } = eventPosition(event);
+        const column = Math.floor(x / TILE);
+        const line = Math.floor(y / TILE);
+
+        if (column < 0 || column >= COLUMNS || line < 0 || line >= ROWS) {
+            return;
+        }
+
+        const tower = this.towers[line][column];
+        if (tower !== null) {
+            if (this.selection === tower) {
+                this.select(null);
+            } else if (this.selection instanceof Tower) {
+                const source = this.selection;
+                if (tower.combine(source)) {
+                    this.towers[source.line][source.column] = null;
+                    this.select(null);
+                    menu.show(
+                        gem,
+                        `Merged into grade ${tower.grade} · ${effects(tower)}`,
+                        buildHint(),
+                    );
+                } else {
+                    menu.show(
+                        "merge",
+                        `Grades must match. Selected grade ${source.grade}.`,
+                        "Choose another gem of that grade or press Esc to cancel.",
+                    );
+                }
+            } else {
+                this.select(tower);
+            }
+            return;
+        }
+
+        if (this.selection !== null) {
+            this.select(null);
+        } else if (!isBuildable(column, line)) {
+            menu.show(gem, "That tile is blocked.", buildHint());
+        } else if (world.mana < GEM_COST) {
+            menu.show(
+                gem,
+                `You need ${GEM_COST} mana to place a gem.`,
+                "Earn mana by defeating monsters or merge existing gems for free.",
+            );
+        } else {
+            const placed = new Tower(column, line, gem);
+            world.mana -= GEM_COST;
+            world.changed();
+            this.towers[line][column] = placed;
+            world.towers.addChild(placed);
+            flash(placed.x, placed.y, GEMS[gem].color, 60, 0.4, 2);
+            this.select(null);
+        }
+    }
+
+    /** Show the source and its legal destinations. Only a matching grade is required. */
+    private select(next: Selection) {
+        this.selection = next;
+        const placed = this.towers.flat().filter((tower) => tower !== null);
+        let matches = false;
+        for (const tower of placed) {
+            const target =
+                next === "merge"
+                    ? placed.some((other) => tower.canCombine(other))
+                    : next?.canCombine(tower);
+            tower.highlight(
+                tower === next ? "selected" : target ? "target" : null,
+            );
+            if (target) {
+                matches = true;
+            }
+        }
+
+        if (next === null) {
+            menu.show(
+                gem,
+                buildHint(),
+                "Click two gems of the same grade to merge their effects for free.",
+            );
+        } else if (next === "merge") {
+            menu.show(
+                "merge",
+                matches
+                    ? "Select a marked gem, then a matching grade."
+                    : "No matching grades yet.",
+                matches
+                    ? "The second gem keeps both effects. Press Esc to cancel."
+                    : "Choose a color to build another gem or press Esc to cancel.",
+            );
+        } else {
+            menu.show(
+                "merge",
+                `Selected grade ${next.grade} · ${effects(next)}`,
+                matches
+                    ? `Pick a marked gem to reach grade ${next.grade + 1}, or press Esc to cancel.`
+                    : "No other gem of this grade. Choose a color or press Esc to cancel.",
+            );
+        }
+    }
+
+    /**
+     * The lives ran out: stop the game, and offer another one.
+     */
+    private gameOver() {
+        if (this.paused) {
+            return;
+        }
+
+        this.paused = true;
+        this.select(null);
+
+        const again = new Game.Html.Button({
+            value: "Play again",
+            callback: start,
+        });
+        const message = new Game.Message({
+            body: `The monsters got through on wave ${world.wave}.`,
+            closeOnEscape: false,
+            container: Game.getCanvasContainer(),
+            background: true,
+            modal: true,
+            buttons: again,
+        });
+        this.onExit(() => message.clear());
+    }
 }
 
 /**
@@ -197,193 +389,10 @@ function waveMonsters(wave: number) {
     return monsters;
 }
 
-/**
- * Send the next wave (the ones that didn't come in yet still come).
- */
-function startWave() {
-    if (over) {
-        return;
-    }
-
-    world.wave++;
-    toSpawn.push(...waveMonsters(world.wave));
-    breakTimer = WAVE_BREAK;
-    menu.setCountdown(0);
-    world.changed();
-}
-
-function update(deltaTime: number) {
-    if (over) {
-        return;
-    }
-
-    if (toSpawn.length > 0) {
-        spawnTimer -= deltaTime;
-
-        if (spawnTimer <= 0) {
-            const kind = toSpawn.shift();
-
-            if (kind !== undefined) {
-                world.monsters.addChild(new Monster(kind));
-            }
-
-            spawnTimer = SPAWN_INTERVAL;
-        }
-    }
-    // the wave is gone: the next one comes after a break (or when the button is clicked)
-    else if (world.monsters.getAllChildren().length === 0) {
-        breakTimer -= deltaTime;
-
-        if (breakTimer <= 0) {
-            startWave();
-        } else {
-            menu.setCountdown(Math.ceil(breakTimer));
-        }
-    }
-}
-
-/**
- * A click on a gem starts a merge even when a build color is active.
- */
-function onClick(event: MouseEvent) {
-    if (over) {
-        return;
-    }
-
-    // The board scales down with the example's iframe.
-    const { x, y } = eventPosition(event);
-    const column = Math.floor(x / TILE);
-    const line = Math.floor(y / TILE);
-
-    if (column < 0 || column >= COLUMNS || line < 0 || line >= ROWS) {
-        return;
-    }
-
-    const tower = towers[line][column];
-    if (tower !== null) {
-        if (selection === tower) {
-            select(null);
-        } else if (selection instanceof Tower) {
-            const source = selection;
-            if (tower.combine(source)) {
-                towers[source.line][source.column] = null;
-                select(null);
-                menu.show(
-                    gem,
-                    `Merged into grade ${tower.grade} · ${effects(tower)}`,
-                    buildHint(),
-                );
-            } else {
-                menu.show(
-                    "merge",
-                    `Grades must match. Selected grade ${source.grade}.`,
-                    "Choose another gem of that grade or press Esc to cancel.",
-                );
-            }
-        } else {
-            select(tower);
-        }
-        return;
-    }
-
-    if (selection !== null) {
-        select(null);
-    } else if (!isBuildable(column, line)) {
-        menu.show(gem, "That tile is blocked.", buildHint());
-    } else if (world.mana < GEM_COST) {
-        menu.show(
-            gem,
-            `You need ${GEM_COST} mana to place a gem.`,
-            "Earn mana by defeating monsters or merge existing gems for free.",
-        );
-    } else {
-        const placed = new Tower(column, line, gem);
-        world.mana -= GEM_COST;
-        world.changed();
-        towers[line][column] = placed;
-        world.towers.addChild(placed);
-        flash(placed.x, placed.y, GEMS[gem].color, 60, 0.4, 2);
-        select(null);
-    }
-}
-
 function effects(tower: Tower) {
     return tower.colors.map((color) => GEMS[color].effect).join(" + ");
 }
 
 function buildHint() {
     return `Place a ${gem} gem on grass for ${GEM_COST} mana.`;
-}
-
-/** Show the source and its legal destinations. Only a matching grade is required. */
-function select(next: Selection) {
-    selection = next;
-    const placed = towers.flat().filter((tower) => tower !== null);
-    let matches = false;
-    for (const tower of placed) {
-        const target =
-            next === "merge"
-                ? placed.some((other) => tower.canCombine(other))
-                : next?.canCombine(tower);
-        tower.highlight(tower === next ? "selected" : target ? "target" : null);
-        if (target) {
-            matches = true;
-        }
-    }
-
-    if (next === null) {
-        menu.show(
-            gem,
-            buildHint(),
-            "Click two gems of the same grade to merge their effects for free.",
-        );
-    } else if (next === "merge") {
-        menu.show(
-            "merge",
-            matches
-                ? "Select a marked gem, then a matching grade."
-                : "No matching grades yet.",
-            matches
-                ? "The second gem keeps both effects. Press Esc to cancel."
-                : "Choose a color to build another gem or press Esc to cancel.",
-        );
-    } else {
-        menu.show(
-            "merge",
-            `Selected grade ${next.grade} · ${effects(next)}`,
-            matches
-                ? `Pick a marked gem to reach grade ${next.grade + 1}, or press Esc to cancel.`
-                : "No other gem of this grade. Choose a color or press Esc to cancel.",
-        );
-    }
-}
-
-/**
- * The lives ran out: stop the game, and offer another one.
- */
-function gameOver() {
-    if (over) {
-        return;
-    }
-
-    over = true;
-    select(null);
-    Game.stopGameLoop();
-
-    const again = new Game.Html.Button({
-        value: "Play again",
-        callback: function () {
-            message.clear();
-            start();
-            Game.startGameLoop();
-        },
-    });
-    const message = new Game.Message({
-        body: `The monsters got through on wave ${world.wave}.`,
-        closeOnEscape: false,
-        container: Game.getCanvasContainer(),
-        background: true,
-        modal: true,
-        buttons: again,
-    });
 }
