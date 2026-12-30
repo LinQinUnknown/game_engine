@@ -227,6 +227,28 @@ describe("Adding elements", function () {
         expect(() => child.addChild(parent)).toThrow();
     });
 
+    test("a container doesn't keep a child that the collision detection fails to add", function () {
+        const child = makeRect();
+        const group = new Container({ children: child });
+        class Detector extends CheckAll {
+            override add(element: Element) {
+                super.add(element);
+                if (element === child) throw new Error("registration failed");
+            }
+        }
+        const detector = new Detector();
+        CollisionDetection.init(detector);
+        const layer = new Container();
+        const earlier = makeRect();
+        canvas.addChild(layer);
+
+        expect(() => layer.addChild(earlier, group)).toThrow(
+            "registration failed",
+        );
+        expect(layer.getAllChildren()).toEqual([earlier]);
+        expect([...detector._elements]).toEqual([layer, earlier]);
+    });
+
     test("a destroyed element can't be added again", async function () {
         const rect = makeRect();
         canvas.addChild(rect);

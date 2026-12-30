@@ -125,10 +125,17 @@ export class Container extends Element {
 
             this._children.push(element);
             element._container = this;
-            element.resetInterpolation(); // its position is in this container's space now
+            try {
+                element.resetInterpolation(); // its position is in this container's space now
 
-            if (this._attached) {
-                element._attach();
+                if (this._attached) {
+                    element._attach();
+                }
+            } catch (error) {
+                // A detector can fail after registering part of it. Undo the insertion, like Canvas.addChild() does.
+                const cleanup = new Cleanup(error);
+                cleanup.attempt(() => this.removeChild(element));
+                cleanup.finish();
             }
         }
 
