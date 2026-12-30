@@ -981,7 +981,7 @@ The custom properties of tiles, layers and objects are in their `properties`. An
 - A tileset in its own file has to be exported as JSON too. Pass it in `tileSets`, by the path the map has for it.
 - Animated tiles and collision shapes from Tiled's editor are left out, and so are the parallax and the tint of a layer. Set `parallax` on the `TileLayer`.
 - `moveBox()` throws an error for a layer with an offset. Leave it at 0 for the layers that stop things.
-- Use finite numbers for box positions and sizes, `dx`, `dy` and `snap`. `moveBox()` throws a `RangeError` for `NaN` or infinity.
+- Use finite numbers for box positions and sizes, `dx`, `dy` and `snap`. `moveBox()` throws a `RangeError` for `NaN` or infinity, and for a move of more than 500,000 tiles.
 - `moveBox()` doesn't push a box out of a tile that it starts in. With its feet in the floor, it falls through.
 - A box that walks off the high side of a slope with nothing behind it ends up partly inside of the slope, and can only leave it the other way.
 - Polygons, polylines and ellipses only give their position and size. An object made from a tile has to be aligned at its bottom left, which is the default in Tiled.

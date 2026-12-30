@@ -253,6 +253,7 @@ describe("movement limits", () => {
         { snap: Infinity },
         { dx: NaN },
         { dy: Number.MAX_VALUE },
+        { dx: 1e12 },
     ])("refuses a move it can't split into steps, %o", (change) => {
         const args = setup();
         expect(() => moveBox({ ...args, ...change })).toThrow(RangeError);

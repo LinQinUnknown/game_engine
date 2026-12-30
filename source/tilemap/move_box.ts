@@ -64,6 +64,7 @@ export interface MoveBoxResult {
 
 const TOUCH = 1 / 1024; // how close two edges are to count as touching, as positions aren't exact
 const FULL: TileSlope = { left: 1, right: 1 }; // the top of a solid tile
+const MAX_PARTS = 1_000_000; // how many half tiles a move can have. No map needs more, and it would freeze the page.
 
 /**
  * Move a box through the tiles of a map, and get where it ends and what stopped it. It goes up with the lift that it
@@ -87,8 +88,8 @@ const FULL: TileSlope = { left: 1, right: 1 }; // the top of a solid tile
  *     player.setPosition(x, y);
  *     if (ground) speedY = 0;
  *
- * Throws a `RangeError` if the box coordinates, sizes, movement or snap distance aren't finite, or if the
- * number of steps needed for the move isn't a safe integer.
+ * Throws a `RangeError` if the box coordinates, sizes, movement or snap distance aren't finite, or if it would move
+ * more than 500,000 tiles at once.
  * Throws an error if one of the layers has an offset (`TileMapLayer.x` and `y`).
  *
  * Examples -- `echo_woods`
@@ -121,8 +122,9 @@ export function moveBox(args: MoveBoxArgs): MoveBoxResult {
         ),
     );
 
-    if (!Number.isSafeInteger(parts))
+    if (parts > MAX_PARTS) {
         throw new RangeError("The movement is too large to split into steps.");
+    }
 
     const mover = new Mover(args);
 
