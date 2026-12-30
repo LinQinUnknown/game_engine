@@ -28,6 +28,25 @@ test("a formatted slider and its thumb agree for a fractional minimum", () => {
     }
 });
 
+// The steps start at the minimum, so the thumb can't be exactly at these values.
+test.each([
+    { min: -Math.PI, max: Math.PI, value: 0, text: "0.00" },
+    { min: 1 / 60, max: 1, value: 0.5, text: "0.50" },
+    { min: 0.1 + 0.2, max: 1, value: 0.7, text: "0.70" },
+    { min: -0.125, max: 1, value: 0, text: "0.005" },
+])(
+    "a slider from $min shows $value with the decimals that matter",
+    ({ min, max, value, text }) => {
+        const slider = new Range({ min, max, value, step: 0.01 });
+        try {
+            expect(slider.container.textContent).toBe(text);
+            expect(slider.getValue()).toBeCloseTo(value, 1);
+        } finally {
+            slider.clear();
+        }
+    },
+);
+
 test.each([2, -5, 3.6])(
     "the player can drag a slider that the game keeps setting to %d",
     async (value) => {

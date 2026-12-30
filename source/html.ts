@@ -710,9 +710,14 @@ export class Range extends HtmlElement {
         this.format_value = args.format;
 
         const step = args.step ?? 1;
+        const ofMinimum = decimals(args.min);
 
-        // The browser counts steps from the minimum, which can itself be fractional.
-        this.number_of_decimals = Math.max(decimals(step), decimals(args.min));
+        // The browser counts steps from the minimum, which can itself be fractional. One that was calculated, like
+        // `-Math.PI`, has too many decimals to show.
+        this.number_of_decimals = Math.max(
+            decimals(step),
+            ofMinimum > 10 ? 0 : ofMinimum,
+        );
 
         this.change_ref = trackEvent((event) => {
             const target = event.target as HTMLInputElement;
@@ -782,10 +787,12 @@ export class Range extends HtmlElement {
             this.value.textContent = text;
             this.input?.setAttribute("aria-valuetext", text);
         } else {
-            this.value.textContent =
+            const text =
                 this.number_of_decimals <= 100
                     ? value.toFixed(this.number_of_decimals)
                     : String(value);
+
+            this.value.textContent = text.replace(/^-(?=[0.]+$)/, ""); // not "-0.00"
         }
     }
 

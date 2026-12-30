@@ -30,7 +30,7 @@ have, check the [migration guide](MIGRATION.md).
 
 ### Changed
 
-- When you set an `Html.Range` to a value outside of its range or between two steps, `getValue()` returns the value it moved to, not the one you set. Its label also shows the decimals of the minimum, as the steps start there.
+- When you set an `Html.Range` to a value outside of its range or between two steps, `getValue()` returns the value it moved to, not the one you set. Its label also shows the decimals of the minimum, as the steps start there, unless there are more than 10 (`-Math.PI`).
 
 ### Fixed
 
