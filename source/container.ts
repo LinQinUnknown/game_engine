@@ -112,6 +112,7 @@ export class Container extends Element {
     addChild(...elements: (Element | readonly Element[])[]) {
         const children = normalizeChildren(elements);
         const cleanup = new Cleanup();
+        let added = false;
 
         cleanup.attempt(() => {
             for (const element of children) {
@@ -124,12 +125,15 @@ export class Container extends Element {
                 }
 
                 appendChild(this, this._children, element);
+                added = true;
             }
         });
 
-        // also after an error, as the ones before it were added
-        this._size_changed = true;
-        cleanup.attempt(() => this._shapeChanged());
+        // Keep a manually set size if the first child was refused.
+        if (added) {
+            this._size_changed = true;
+            cleanup.attempt(() => this._shapeChanged());
+        }
         cleanup.finish();
     }
 

@@ -95,8 +95,11 @@ export function checkCollision() {
  * Remove the collision object. The engine won't work properly after this.
  */
 export function clear() {
-    getCollision().clear();
-    COLLISION = null;
+    try {
+        getCollision().clear();
+    } finally {
+        COLLISION = null;
+    }
 }
 
 /**

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { asciiMap } from "../../tests/tile_map";
 import { seededRandom } from "../random";
+import { Rectangle } from "../rectangle";
 import {
     moveBox,
     type MoveBoxArgs,
@@ -888,6 +889,38 @@ describe("slopes", () => {
             const rising = lift(36, -2);
             expect(ride(58, 38, rising)).toEqual({ feet: 36, ground: rising });
         });
+
+        test("a lift with dimensions from getters takes the same rider along", () => {
+            const args = lift(30, -2);
+            const rising = Object.assign(
+                new Rectangle({ ...args, color: "red" }),
+                { dy: args.dy },
+            );
+            const result = ride(60, 36, rising);
+            expect(result.feet).toBe(30);
+            expect(result.ground).toBe(rising);
+        });
+
+        test.each([false, true])(
+            "leaves a falling box below it in the air (one-way %s)",
+            (oneWay) => {
+                // The slope is at 50. The box spans 38 to 46 and the lift rises from 32..34 to 31..33.
+                const box = { x: 46, y: 42, width: 48, height: 8 };
+                const platform = {
+                    x: 80,
+                    y: 32,
+                    width: 32,
+                    height: 2,
+                    dy: -1,
+                    oneWay,
+                };
+                const args = { map, layers: "ground", box, dx: 0, dy: 0.5 };
+                expect(moveBox({ ...args, boxes: [platform] })).toMatchObject({
+                    y: 42.5,
+                    ground: null,
+                });
+            },
+        );
 
         test("carries a rider on its edge down to the slope", () => {
             let feet = 31;

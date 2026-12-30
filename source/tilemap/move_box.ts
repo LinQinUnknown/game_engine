@@ -742,17 +742,32 @@ class Mover {
      */
     private isLiftedBy(box: ObstacleBox, dx: number) {
         const { dy = 0 } = box;
+        if (dy >= 0 || !this.isAcross(box)) return false;
+
         const top = box.y - box.height / 2;
         const bottom = this.start.y + this.halfHeight;
+        if (top >= bottom + TOUCH) return false;
+        const previousTop = top - dy;
+        if (bottom <= previousTop + TOUCH) return true;
+
+        // Only a rider standing on the slope can be picked up with its feet below the previous top.
         const direction = box.x > this.start.x ? 1 : -1;
+        if (direction * dx < 0) return false;
+        const { tileWidth, tileHeight } = this.map;
+        const column = Math.floor(this.start.x / tileWidth);
+        const line = Math.floor((bottom - TOUCH) / tileHeight);
+        const slope = this.getSlope(column, line);
 
         return (
-            dy < 0 &&
-            top < bottom + TOUCH &&
-            this.isAcross(box) &&
-            (bottom <= top - dy + TOUCH ||
-                (direction * dx >= 0 &&
-                    this.isFloorAhead({ ...box, y: box.y - dy }, direction)))
+            slope !== null &&
+            direction * (slope.right - slope.left) > 0 &&
+            Math.abs(this.getSurface(slope, line) - bottom) <= TOUCH &&
+            this.leadsUp(
+                slope,
+                line,
+                this.getNearColumn(box, direction),
+                previousTop,
+            )
         );
     }
 

@@ -558,6 +558,20 @@ describe("Container", function () {
         expect(calculate).toHaveBeenCalledTimes(3);
     });
 
+    test("refusing the first child keeps the size that was set", function () {
+        const child = makeRect();
+        const container = new Container({ children: child });
+        container.setDimensions(6, 8);
+        const destroyed = makeRect();
+        destroyed.destroy();
+        const updated = vi.spyOn(collision, "update");
+
+        expect(() => container.addChild(destroyed)).toThrow("destroyed");
+        expect(updated).not.toHaveBeenCalled();
+        expect(container.getAllChildren()).toEqual([child]);
+        expect([container.width, container.height]).toEqual([6, 8]);
+    });
+
     test("the size has the children that were added before one that can't be", function () {
         const container = new Container({ children: makeRect() });
         const reportError = vi

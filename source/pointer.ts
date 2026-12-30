@@ -1,5 +1,6 @@
 import { trackEvent } from "./browser_event.js";
 import type { Canvas } from "./canvas.js";
+import { Cleanup } from "./cleanup.js";
 import type { Element } from "./element.js";
 
 export interface PointerOptions {
@@ -226,20 +227,24 @@ export function listenForPointers(
     });
 
     function cancelAll() {
-        for (const drag of [...active.values()]) finish(drag, "pointercancel");
+        cancelDrags();
     }
 
-    function cancelCanvas(canvas: Canvas) {
+    function cancelDrags(canvas?: Canvas) {
+        if (!active.size) return;
         // Native capture is shared by all layers on the same surface.
-        if (!canvases.some((layer) => layer.eventsEnabled)) {
-            cancelAll();
-            return;
-        }
+        const all = !canvas || !canvases.some((layer) => layer.eventsEnabled);
+        const cleanup = new Cleanup();
         for (const drag of [...active.values()]) {
-            if (drag.targets.has(canvas)) {
-                dispatch("pointercancel", drag.last, drag, [canvas]);
+            if (all) {
+                cleanup.attempt(() => finish(drag, "pointercancel"));
+            } else if (drag.targets.has(canvas)) {
+                cleanup.attempt(() =>
+                    dispatch("pointercancel", drag.last, drag, [canvas]),
+                );
             }
         }
+        cleanup.finish();
     }
 
     // Keep eventsEnabled a public field that subclasses can initialize. Observe
@@ -254,7 +259,7 @@ export function listenForPointers(
             set(value: boolean) {
                 if (value === enabled) return;
                 enabled = value;
-                if (!enabled) cancelCanvas(canvas);
+                if (!enabled) cancelDrags(canvas);
             },
         });
     }
@@ -305,12 +310,15 @@ export function listenForPointers(
             container.removeEventListener("lostpointercapture", pointer);
             releases.abort();
             window.removeEventListener("blur", cancelAll);
-            cancelAll();
-            for (const canvas of canvases) {
-                Object.defineProperty(canvas, "eventsEnabled", {
-                    value: canvas.eventsEnabled,
-                    writable: true,
-                });
+            try {
+                cancelAll();
+            } finally {
+                for (const canvas of canvases) {
+                    Object.defineProperty(canvas, "eventsEnabled", {
+                        value: canvas.eventsEnabled,
+                        writable: true,
+                    });
+                }
             }
         },
     };

@@ -297,6 +297,10 @@ describe("@drk4/game-engine/testing", function () {
         ]);
         expect(document.querySelector("#Game-canvasContainer")).toBeNull();
         expect(Game.getTimeScale()).toBe(1);
+        expect(() => Game.CollisionDetection.checkCollision()).toThrow(
+            /not been initialized/,
+        );
+        await startGame();
         Game.step(1);
         expect(logic).not.toHaveBeenCalled();
     });

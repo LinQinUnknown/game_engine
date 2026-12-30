@@ -215,14 +215,27 @@ test("a listener that fails at the end of a drag doesn't keep init() from replac
         .mockImplementation(() => {});
     const canvas = await start(true);
     const error = new Error("no drag");
-    canvas.addEventListener("pointercancel", () => {
-        throw error;
-    });
+    const cancelled: number[] = [];
+    canvas.addEventListener(
+        "pointercancel",
+        ({ pointerId }: Game.PointerData) => {
+            cancelled.push(pointerId);
+            if (pointerId === 7) throw error;
+        },
+    );
     fire("pointerdown", 7);
+    fire("pointerdown", 8);
 
     const next = await start();
 
     expect(reportError).toHaveBeenCalledExactlyOnceWith(error);
+    expect(cancelled).toEqual([7, 8]);
+    expect(
+        Object.getOwnPropertyDescriptor(canvas, "eventsEnabled"),
+    ).toMatchObject({
+        value: true,
+        writable: true,
+    });
     expect(next).not.toBe(canvas);
     expect(document.querySelectorAll("#Game-canvasContainer")).toHaveLength(1);
 });
@@ -324,6 +337,31 @@ test.each([true, false])(
         ]);
     },
 );
+
+test("disabling one canvas cancels both drags even if the first listener throws", async () => {
+    const base = await start(true);
+    const overlay = new Game.Canvas(dimensions);
+    Game.addCanvas(overlay);
+    const log = record({ base, overlay });
+    overlay.addEventListener("pointercancel", ({ pointerId }) => {
+        if (pointerId === 1) throw new Error("drag failed");
+    });
+    fire("pointerdown", 1);
+    fire("pointerdown", 2);
+    log.length = 0;
+
+    expect(() => {
+        overlay.eventsEnabled = false;
+    }).toThrow("drag failed");
+    fire("pointerup", 1);
+    fire("pointerup", 2);
+    expect(log).toEqual([
+        "overlay 1 pointercancel 50",
+        "overlay 2 pointercancel 50",
+        "base 1 pointerup 50",
+        "base 2 pointerup 50",
+    ]);
+});
 
 test("a child disabling its canvas interrupts the press before it bubbles", async () => {
     const canvas = await start(true);
