@@ -51,7 +51,7 @@ export interface MoveBoxResult {
     right: boolean;
     /** Whether it hit something above it. */
     top: boolean;
-    /** What it stands on: a tile, a sloped one, or one of the `boxes`. `null` in the air, and while it moves up. */
+    /** What it stands on: a tile, a sloped one, or one of the `boxes`. `null` in the air, and while it jumps. */
     ground: "tile" | "slope" | ObstacleBox | null;
 }
 
@@ -294,7 +294,7 @@ class Mover {
 
                 if (
                     this.isSolid(column, line) ||
-                    (height > 0 && (line + 1 - height) * tileHeight < bottom)
+                    (slope && (line + 1 - height) * tileHeight < bottom)
                 ) {
                     nearest =
                         column === first
@@ -333,10 +333,14 @@ class Mover {
      * the slopes on the way up. On a slope, the corner of the box is in the floor ahead, and that doesn't stop it. A
      * step at the end of the slope does.
      */
-    private getReach(direction: 1 | -1, end: number) {
+    private getReach(
+        direction: 1 | -1,
+        end: number,
+        bottom = this.result.y + this.halfHeight,
+    ) {
         const { tileWidth, tileHeight } = this.map;
         const middle = Math.floor(this.result.x / tileWidth);
-        let y = this.result.y + this.halfHeight;
+        let y = bottom;
 
         for (
             let column = middle;
@@ -394,6 +398,18 @@ class Mover {
         result.ground = below ? below.ground : null;
     }
 
+    /** Whether the slope below its middle goes up to the top of a tile in the same line, without a step. */
+    private leadsUp(slope: TileSlope, line: number, column: number) {
+        const { tileWidth, tileHeight } = this.map;
+        const direction = slope.right > slope.left ? 1 : -1;
+
+        return (
+            direction * (column - Math.floor(this.result.x / tileWidth)) > 0 &&
+            this.getReach(direction, column, this.getSurface(slope, line)) <=
+                line * tileHeight + TOUCH
+        );
+    }
+
     /** The first thing to stand on between two heights. */
     private findFloor(from: number, to: number) {
         const { tileWidth, tileHeight } = this.map;
@@ -408,10 +424,12 @@ class Mover {
             y === Infinity && line <= lastLine;
             line++
         ) {
-            // Its middle is on the slope, and its corner in the tile next to it.
-            if (this.getSlope(middle, line)) continue;
+            const slope = this.getSlope(middle, line);
 
             for (let column = first; column <= last; column++) {
+                // Its middle is on a slope, and its corner in the tile that the slope leads up to.
+                if (slope && this.leadsUp(slope, line, column)) continue;
+
                 if (this.isFloor(column, line)) {
                     y = line * tileHeight;
                     break;

@@ -576,6 +576,92 @@ describe("slopes", () => {
         },
     );
 
+    // its bottom is at 64, 32 pixels above the floor
+    test.each<[string, string, number, number, Partial<MoveBoxResult>]>([
+        ["on the floor", "......./##...", 170, 74, { x: 214, right: true }],
+        ["in the air", "......./##...", 170, 70, { x: 214, right: true }],
+        ["to the left", "...##\\......", 246, 74, { x: 202, left: true }],
+        [
+            "under the high side",
+            "...##/......",
+            246,
+            74,
+            { x: 202, left: true },
+        ],
+    ])(
+        "a slope above the floor stops a box that's lower (%s)",
+        (_name, row, x, y, result) => {
+            const map = asciiMap([
+                "............",
+                row.slice(0, 12),
+                "............",
+                "############",
+            ]);
+            const direction = result.right ? 1 : -1;
+            expect(move(map, [x, y], [direction * 70, 0])).toMatchObject(
+                result,
+            );
+        },
+    );
+
+    test.each([1, -1])(
+        "a box at the low side of a slope stays out of the wall next to it (%d)",
+        (direction) => {
+            // the walls end at 128, seen from the side that it comes from
+            const map = asciiMap([
+                "...........",
+                "...........",
+                direction > 0 ? "####/######" : "######\\####",
+                "###########",
+            ]);
+            const mirror = (x: number) => (direction > 0 ? x : map.width - x);
+            let x = 100;
+            let y = 64 - 22;
+            let lowest = 0;
+            const walk = (speed: number) => {
+                const last = move(
+                    map,
+                    [mirror(x), y],
+                    [direction * speed, 0.5],
+                    { snap: 5 },
+                );
+                x = mirror(last.x);
+                y = last.y;
+                lowest = Math.max(lowest, y + 22);
+                if (x - 10 < 128 - 0.01) {
+                    expect(y + 22, `at ${x}`).toBeLessThanOrEqual(64);
+                }
+                return last;
+            };
+            for (let step = 0; step < 12; step++) walk(3.2);
+            for (let step = 0; step < 60; step++) walk(0); // down to the slope
+            expect(lowest).toBeGreaterThan(70);
+            for (let step = 0; step < 20; step++) walk(3.2);
+            expect(y + 22).toBeCloseTo(64); // and out of it
+            for (let step = 0; step < 30; step++) walk(-3.2);
+            expect(x).toBeCloseTo(138);
+        },
+    );
+
+    test("lands on a step at the high side of a slope, and not beside it on the slope", () => {
+        const map = asciiMap(["......", "......", "..a###", "######"]);
+        expect(move(map, [90, 20], [0, 60])).toMatchObject({
+            y: 64 - 22,
+            ground: "tile",
+        });
+        expect(move(map, [85, 20], [0, 60]).ground).toBe("slope");
+        const wide = { x: 80, y: 20, width: 70, height: 40 };
+        expect(
+            moveBox({
+                map: asciiMap(["......", "......", "..ab##", "######"]),
+                layers: "ground",
+                box: wide,
+                dx: 0,
+                dy: 60,
+            }).ground,
+        ).toBe("slope"); // it leads up to the tile that its corner is in
+    });
+
     test("stops at a step at the high side of a slope", () => {
         const map = asciiMap(["......", "......", "..a###", "######"]);
         let last = move(map, [40, 74], [3.2, 0.5], { snap: 4 });
