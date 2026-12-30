@@ -221,7 +221,8 @@ export class Scene {
  * reach it.
  *
  * An error in `enter()`, `exit()` or the cleanup doesn't stop the change. The first one is thrown at the end, and any
- * others are reported with `reportError()`.
+ * others are reported with `reportError()`. When an error ends the update early, the change happens at the start of the
+ * next one.
  */
 export function setScene(scene: Scene | null) {
     if (!current && scene && !closing) watchInputs();
@@ -259,6 +260,10 @@ export function _closeScene() {
  * @internal
  */
 export function _deferSceneChanges(run: () => void) {
+    // An error can have kept the last one from getting to the change. The old scene can fail every time, so it doesn't
+    // run again.
+    applyDeferred();
+
     deferred++;
     try {
         run();
@@ -266,12 +271,16 @@ export function _deferSceneChanges(run: () => void) {
         deferred--;
     }
 
-    if (!deferred && !changing && next !== undefined) {
-        try {
-            changeScene();
-        } finally {
-            Game._flushDestroyed();
-        }
+    applyDeferred();
+}
+
+function applyDeferred() {
+    if (deferred || changing || next === undefined) return;
+
+    try {
+        changeScene();
+    } finally {
+        Game._flushDestroyed();
     }
 }
 

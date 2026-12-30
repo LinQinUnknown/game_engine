@@ -763,6 +763,26 @@ describe("an error", () => {
         expect(loop).not.toHaveBeenCalled();
     });
 
+    test("in every update after setScene() doesn't keep the game in the old scene", () => {
+        const next = new Test();
+        const logic = vi.fn(() => {
+            throw new Error("no player");
+        });
+        setScene(
+            new Test((scene) => {
+                const enemy = box();
+                enemy.logicEnabled = true;
+                enemy.logic = logic;
+                scene.addElement(enemy);
+                scene.addToGameLoop(() => setScene(next), { interval: false });
+            }),
+        );
+        expect(() => run(1)).toThrow("no player");
+        expect(() => run(1)).not.toThrow();
+        expect(getScene()).toBe(next);
+        expect(logic).toHaveBeenCalledTimes(1);
+    });
+
     test("while leaving still cleans up and enters the next one", () => {
         const reportError = vi
             .spyOn(window, "reportError")
