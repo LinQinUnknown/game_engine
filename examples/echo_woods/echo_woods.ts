@@ -113,9 +113,9 @@ runOnLoad(async () => {
     });
     restart.textContent = `Restart (${label("restart")})`;
     restart.onclick = () => rooms[current].run.restart();
-    // Don't leave the focus on a button that was clicked. With the keyboard, it stays.
-    panel.addEventListener("click", ({ target, detail }) => {
-        if (detail > 0 && target instanceof HTMLButtonElement) target.blur();
+    // Otherwise Space clicks the button again instead of jumping.
+    panel.addEventListener("click", ({ target }) => {
+        if (target instanceof HTMLButtonElement) target.blur();
     });
 
     let current = 0;

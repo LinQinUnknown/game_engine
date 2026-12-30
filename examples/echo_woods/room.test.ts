@@ -321,6 +321,20 @@ describe("the echo", () => {
         }
     });
 
+    test.each([1, 2, 3, 4, 5])(
+        "catches a player who jumps with it and lets go after %d steps",
+        (steps) => {
+            const room = riding();
+            for (let step = 0; step < 80; step++) {
+                hold(room, step < steps ? JUMP : IDLE, 1, JUMP);
+                expect(feet(room)).toBeLessThanOrEqual(
+                    (room.echo?.y ?? 0) - 22 + 0.001,
+                );
+            }
+            expect(room.player.ground).toBe("echo");
+        },
+    );
+
     test("can be dropped through", () => {
         const room = riding();
         hold(room, keys("down"), 30);
