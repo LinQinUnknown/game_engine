@@ -259,7 +259,14 @@ class Level extends Game.Scene {
         this.listen(new Game.EventDispatcher(), "hit", (data) => data);
         const options: Game.SceneLoopOptions = { delay: 1, whilePaused: true };
         this.addToGameLoop((deltaTime) => deltaTime * 2, options);
+        this._start();
     }
+    private _start() {}
 }
 Game.setScene(new Level());
 const scene: Game.Scene | null = Game.getScene();
+
+// @ts-expect-error The engine calls this one to enter the scene, so the compiler reports it. A `_start()` is fine.
+class Clash extends Game.Scene {
+    protected _startScene() {}
+}

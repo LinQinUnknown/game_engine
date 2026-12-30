@@ -84,6 +84,41 @@ test("a key from a shadow root stays held without a press for the new scene", as
     expect(action).toHaveBeenCalledTimes(1);
 });
 
+// The button can have the engine's listener, or one that the game added itself.
+test.each(["Html.Button", "button"])(
+    "a key that clicks a %s isn't for the new scene, and neither is the click",
+    async (kind) => {
+        const input = new Game.Input({ jump: "Enter" });
+        const menu = new Game.Scene();
+        const level = new Game.Scene();
+        const heard = vi.fn();
+        level.enter = () => {
+            level.listen(window, "keydown", heard);
+            level.listen(window, "click", heard);
+        };
+        const play = () => Game.setScene(level);
+        let button = document.createElement("button") as HTMLElement;
+        if (kind === "button") button.addEventListener("click", play);
+        else {
+            button = new Game.Html.Button({ value: "Play", callback: play })
+                .container;
+        }
+        host.append(button);
+        menu.enter = () =>
+            menu.listen(document, "keydown", () => button.click());
+        Game.setScene(menu);
+
+        await userEvent.keyboard("{Enter>}");
+        expect(Game.getScene()).toBe(level);
+        expect(heard).not.toHaveBeenCalled();
+        expect(input.wasPressed("jump")).toBe(false);
+        expect(input.isHeld("jump")).toBe(true);
+        await userEvent.keyboard("{/Enter}{Enter}");
+        expect(heard).toHaveBeenCalledTimes(1);
+        expect(input.wasPressed("jump")).toBe(true);
+    },
+);
+
 test("a touch button in a shadow root skips the press that changes scenes", async () => {
     const button = root.appendChild(document.createElement("button"));
     const input = new Game.Input({ jump: "KeyJ" });

@@ -841,7 +841,7 @@ export function _removeScene(scene: Scene, cleanup: Cleanup) {
     const removed = ALL_CANVAS.flatMap((canvas) => {
         const elements = canvas
             .getAllChildren()
-            .filter((element) => element._scene === scene);
+            .filter((element) => element._owner_scene === scene);
 
         canvas._removeChildren(new Set(elements), cleanup);
 

@@ -562,8 +562,9 @@ class Mover {
         const { tileWidth, tileHeight } = this.map;
         const middle = Math.floor(this.result.x / tileWidth);
         // A small and fast box climbs onto a slope that's above its head.
-        if (column === middle)
+        if (column === middle) {
             return this.getSurface(slope, line) < floor - TOUCH;
+        }
 
         // A wide box's front corner can overlap the next ramp when the floor leads up to its near edge.
         const direction = column > middle ? 1 : -1;

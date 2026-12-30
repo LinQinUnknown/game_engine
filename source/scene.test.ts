@@ -359,6 +359,53 @@ describe("the input that led to a scene isn't for it", () => {
         });
     }
 
+    test("and its key is still held, also for the page's first keyboard", async () => {
+        vi.resetModules();
+        const Engine = await import("./index"); // it doesn't listen to the keyboard yet
+        let keys: Game.Input<"jump"> | undefined;
+        const level = new Engine.Scene();
+        level.enter = () => {
+            keys = new Engine.Input({ jump: "Space" });
+        };
+        const menu = new Engine.Scene();
+        menu.enter = () =>
+            menu.listen(window, "keydown", () => Engine.setScene(level));
+        Engine.setScene(menu);
+        space();
+        expect(Engine.getScene()).toBe(level);
+        expect(keys?.isHeld("jump")).toBe(true);
+        expect(keys?.wasPressed("jump")).toBe(false);
+        space("keyup");
+        expect(keys?.isHeld("jump")).toBe(false);
+        keys?.destroy();
+    });
+
+    test("one that comes in after setScene(), but before the scene starts", () => {
+        const heard = vi.fn();
+        const level = new Test((scene) =>
+            scene.listen(window, "keydown", heard),
+        );
+        setScene(
+            new Test((scene) => {
+                scene.addToGameLoop(() => {
+                    setScene(level);
+                    throw new Error("update failed");
+                });
+                scene.listen(document.body, "keydown", () =>
+                    Game.getCanvas().draw(),
+                );
+            }),
+        );
+        expect(() => run(1)).toThrow("update failed");
+        expect(getScene()).not.toBe(level); // it waits for the next frame
+        space();
+        expect(getScene()).toBe(level);
+        expect(heard).not.toHaveBeenCalled();
+        space("keyup");
+        space();
+        expect(heard).toHaveBeenCalledTimes(1);
+    });
+
     test("a buffered press, when the scene changes in an update", () => {
         const keys = new Game.Input({ jump: "Space" });
         setScene(
@@ -994,6 +1041,62 @@ describe("paused", () => {
         scene.paused = true;
         run(1);
         expect(draw).toHaveBeenCalled();
+    });
+});
+
+describe("a game can have members of its own named", () => {
+    test("_start() and _end() in a scene", () => {
+        const calls: string[] = [];
+        const loop = vi.fn();
+        class Level extends Scene {
+            override enter() {
+                this.addElement(box());
+                this.addToGameLoop(loop);
+                this._start();
+            }
+            override exit() {
+                this._end();
+            }
+            private _start() {
+                calls.push("start");
+            }
+            private _end() {
+                calls.push("end");
+            }
+        }
+        const level = new Level();
+        setScene(level);
+        expect([level.active, calls]).toEqual([true, ["start"]]);
+        setScene(null);
+        run(1);
+        expect(calls).toEqual(["start", "end"]);
+        expect(onCanvas()).toEqual([]);
+        expect(loop).not.toHaveBeenCalled();
+    });
+
+    test("_scene and _getScene() in an element", () => {
+        const own = { paused: true, clicks: 0 };
+        class Button extends Game.Rectangle {
+            updates = 0;
+            constructor(readonly _scene: typeof own) {
+                super({ width: 10, height: 10, color: "red" });
+                this.logicEnabled = true;
+                this.addEventListener("click", () => this._getScene().clicks++);
+            }
+            override logic() {
+                this.updates++;
+            }
+            private _getScene() {
+                return this._scene;
+            }
+        }
+        const button = new Button(own);
+        Game.addElement(button);
+        button.dispatchMouseClickEvent(new MouseEvent("click"));
+        run(1);
+        Game.removeElement(button);
+        expect([own.clicks, button.updates]).toEqual([1, 1]);
+        expect(button._scene).toBe(own);
     });
 });
 

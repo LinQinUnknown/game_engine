@@ -121,7 +121,7 @@ export abstract class Element extends EventDispatcher {
     /** @internal */
     _parent_canvas: Canvas | null; // the canvas this element was added to (directly, not through a container)
     /** @internal */
-    _scene: Scene | null = null; // the scene that added it to its canvas
+    _owner_scene: Scene | null = null; // the scene that added it to its canvas
     /** @internal */
     _attached: boolean; // if it's in a canvas (directly or through containers), which is when it takes part in the collision detection
     /** @deprecated Use logicEnabled. */
@@ -638,7 +638,7 @@ export abstract class Element extends EventDispatcher {
      * @param event Either a mouse up, mouse down or click event.
      */
     dispatchMouseClickEvent(event: MouseEvent) {
-        if (this._getScene()?._isCause(event)) {
+        if (this._getOwnerScene()?._isCause(event)) {
             return;
         }
 
@@ -795,13 +795,15 @@ export abstract class Element extends EventDispatcher {
      * The scene it's in, directly or through containers.
      * @internal
      */
-    _getScene(): Scene | null {
-        return this._container ? this._container._getScene() : this._scene;
+    _getOwnerScene(): Scene | null {
+        return this._container
+            ? this._container._getOwnerScene()
+            : this._owner_scene;
     }
 
     /** @internal */
     _isInPausedScene() {
-        return this._getScene()?.paused ?? false;
+        return this._getOwnerScene()?.paused ?? false;
     }
 
     /**

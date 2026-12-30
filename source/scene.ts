@@ -1,4 +1,4 @@
-import { currentEvent, trackEvent } from "./browser_event.js";
+import { currentEvents, trackEvent } from "./browser_event.js";
 import { Cleanup } from "./cleanup.js";
 import type { Element } from "./element.js";
 import { EventDispatcher } from "./event_dispatcher.js";
@@ -14,7 +14,7 @@ export interface SceneLoopOptions extends Game.GameLoopOptions {
 export type SceneListenOptions = Omit<AddEventListenerOptions, "signal">;
 
 let current: Scene | null = null;
-let next: { scene: Scene | null; cause: Event | undefined } | undefined;
+let next: Scene | null | undefined;
 let changing = false;
 let closing = false; // while the game is reset, no other scene starts
 let deferred = 0; // a frame can include several canvases, and a canvas can draw another one
@@ -53,7 +53,7 @@ export class Scene {
 
     private _active = false;
     private _exits: (() => void)[] = [];
-    private _cause: Event | undefined; // the browser event that led to this scene, which isn't for it
+    private _causes: readonly Event[] = []; // the browser events that led to this scene, which aren't for it
 
     /** Whether it's the current scene. Check it after an `await`, as the game can be in another scene by then. */
     get active() {
@@ -83,7 +83,7 @@ export class Scene {
         // one at a time, as the ones before one that can't be added belong to the scene too
         for (const one of elements) {
             Game.addElement(one, canvasId);
-            one._scene = this;
+            one._owner_scene = this;
         }
     }
 
@@ -181,23 +181,21 @@ export class Scene {
     }
 
     /** @internal */
-    _isCause(event: unknown) {
-        return event !== undefined && event === this._cause;
+    _isCause(event: Event) {
+        return this._causes.includes(event);
     }
 
-    /** @internal */
-    _start(cause: Event | undefined) {
-        this._cause = cause;
+    // These two have longer names, as a game's scene is likely to have a `_start()` or an `_end()` of its own. They stay
+    // in the published types, so that the compiler reports it if it has one of these.
+    private _startScene(causes: readonly Event[]) {
+        this._causes = causes;
         this.paused = false;
         this._active = true;
         this.enter();
     }
 
-    /**
-     * Clean everything up, even when a part of it fails.
-     * @internal
-     */
-    _end(cleanup: Cleanup) {
+    /** Clean everything up, even when a part of it fails. */
+    private _endScene(cleanup: Cleanup) {
         cleanup.attempt(() => this.exit());
 
         for (let exit = this._exits.pop(); exit; exit = this._exits.pop()) {
@@ -205,7 +203,7 @@ export class Scene {
         }
 
         this._active = false;
-        this._cause = undefined;
+        this._causes = [];
         Game._removeScene(this, cleanup);
     }
 }
@@ -226,7 +224,7 @@ export class Scene {
  * others are reported with `reportError()`.
  */
 export function setScene(scene: Scene | null) {
-    next = { scene: closing ? null : scene, cause: currentEvent() };
+    next = closing ? null : scene;
 
     if (closing || !deferred) {
         // what's destroyed on the way isn't drawn with the next scene
@@ -284,13 +282,16 @@ function changeScene() {
 
     try {
         while (next !== undefined) {
-            const { scene, cause } = next;
+            const scene: Scene | null = next;
             next = undefined;
 
-            cleanup.attempt(() => current?._end(cleanup));
+            cleanup.attempt(() => current?.["_endScene"](cleanup));
             current = scene;
-            _dropPresses(cause);
-            cleanup.attempt(() => scene?._start(cause));
+
+            // Only now, as another event can have come in since setScene() was called.
+            const causes = currentEvents();
+            _dropPresses(causes);
+            cleanup.attempt(() => scene?.["_startScene"](causes));
         }
     } finally {
         changing = false;

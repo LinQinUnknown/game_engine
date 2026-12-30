@@ -750,6 +750,7 @@ What you add with `Game.addElement()` or `Game.addToGameLoop()` stays when the s
 - The bullets of a `Game.Weapon` go into its `bulletContainer`. Use a container that you added to the scene, not the canvas.
 - A `Game.ElementGrid` adds its `background`. Remove it with `this.onExit(() => grid.clear())`.
 - A `Game.Timeout` and a `Game.Stopwatch` use the game loop. Call `timeout.clear()` or `stopwatch.stop()` in `onExit()`.
+- The canvas keeps its `camera`, and a `Game.Keyboard` or a `Game.Input` keeps its keys. Make them once for the whole game, or set `canvas.camera = null` and call `keys.destroy()` in `onExit()`.
 
 Set `scene.paused = true` to stop its callbacks, and the logic, tweens and `collision` events of its elements. They go on from the same point. The scene is still drawn and still listens, so a key can resume it. To resume with a gamepad, add a callback with `whilePaused: true`. Sounds, the camera and everything outside of the scene go on, and so does the `timeout` of a `Game.Text`.
 

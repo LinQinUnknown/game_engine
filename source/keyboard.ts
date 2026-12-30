@@ -42,7 +42,7 @@ class KeyState {
         if (change.pad === undefined) {
             if (this.held.has(change.code)) return false;
             this.held.add(change.code);
-            if (event && event === SEEN) return false;
+            if (event && SEEN.includes(event)) return false;
             this.pressed.add(change.code);
         }
         this.presses.push(change);
@@ -66,7 +66,7 @@ class KeyState {
 }
 
 const SHARED = new KeyState();
-let SEEN: Event | undefined; // the press that led to the current scene, which isn't for it
+let SEEN: readonly Event[] = []; // the press that led to the current scene, which isn't for it
 const REPORTED_KEYS = new Map<string, string>(); // code to key, for releases missing their physical code
 
 type KeyLayout = Pick<ReadonlyMap<string, string>, "get">;
@@ -467,7 +467,7 @@ export class Input<Action extends string> extends Keyboard<Action> {
             button.setPointerCapture?.(event.pointerId);
             this.pointers.set(event.pointerId, { button, action });
             this._last_gamepad = undefined;
-            if (event !== SEEN) this.press(action);
+            if (!SEEN.includes(event)) this.press(action);
         };
         const up = (event: PointerEvent) => {
             if (this.pointers.get(event.pointerId)?.button !== button) return;
@@ -476,7 +476,7 @@ export class Input<Action extends string> extends Keyboard<Action> {
         };
         const click = (event: MouseEvent) => {
             // Keyboard and assistive technology clicks have no preceding pointerdown.
-            if (event.detail !== 0 || event === SEEN) return;
+            if (event.detail !== 0 || SEEN.includes(event)) return;
             this.press(action);
             this.releases.add(action);
         };
@@ -584,6 +584,13 @@ function listen() {
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("focusin", onFocusIn);
     window.addEventListener("focus", onWindowFocus);
+
+    // The key that led to a scene is still down, and it can be past these new listeners already.
+    for (const event of SEEN) {
+        if (event.type === "keydown" && event.eventPhase !== Event.NONE) {
+            onKeyDown(event as KeyboardEvent);
+        }
+    }
 }
 
 function inDialog(target: EventTarget | null) {
@@ -856,7 +863,7 @@ export function _reset() {
     KEYBOARD_FOCUSED = null;
     DIALOG_OPENER = null;
     REFOCUSING = false;
-    SEEN = undefined;
+    SEEN = [];
 }
 
 /**
@@ -875,11 +882,11 @@ export function _endUpdate(deltaTime = 0) {
 /**
  * Called when the game goes to another scene: the presses so far were for the one before. What's held stays held.
  *
- * @param event The browser event that's being dispatched, if any. It can still be on its way to the keyboards.
+ * @param events The browser events that are being dispatched. They can still be on their way to the keyboards.
  * @internal
  */
-export function _dropPresses(event: Event | undefined) {
-    SEEN = event;
+export function _dropPresses(events: readonly Event[]) {
+    SEEN = events;
     _endUpdate();
 
     for (const keyboard of ALL_KEYBOARDS) {
