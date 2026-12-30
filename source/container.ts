@@ -18,6 +18,17 @@ function normalizeChildren(args: (Element | readonly Element[])[]): Element[] {
     return args as Element[];
 }
 
+/** Destroy the elements of a list that can change on the way. One that throws doesn't keep the others from it. */
+function destroyAll(elements: readonly Element[]) {
+    const cleanup = new Cleanup();
+
+    for (const element of elements.slice()) {
+        cleanup.attempt(() => element.destroy());
+    }
+
+    cleanup.finish();
+}
+
 export interface ContainerArgs extends ElementArgs {
     children?: Element | readonly Element[];
     paused?: boolean;
@@ -208,11 +219,7 @@ export class Container extends Element {
      * of the frame (until then they're still in `getAllChildren()`).
      */
     destroyAllChildren() {
-        const cleanup = new Cleanup();
-        for (const child of this._children.slice()) {
-            cleanup.attempt(() => child.destroy());
-        }
-        cleanup.finish();
+        destroyAll(this._children);
     }
 
     /**
@@ -335,7 +342,7 @@ export class Container extends Element {
         super.destroy();
 
         // the children are only taken out at the end of the frame (`_children` can't change while the logic is running)
-        this.destroyAllChildren();
+        destroyAll(this._children);
     }
 
     /**

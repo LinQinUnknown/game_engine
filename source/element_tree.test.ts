@@ -327,6 +327,23 @@ describe("Destroying elements (destroy)", function () {
         expect(countCollisions(canvas, player, other)).toBe(2);
     });
 
+    test("destroying a layer that fills itself again in destroyAllChildren() doesn't fill it", function () {
+        class Layer extends Container {
+            override destroyAllChildren() {
+                super.destroyAllChildren();
+                this.addChild(makeRect());
+            }
+        }
+        const child = makeRect();
+        const layer = new Layer({ children: child });
+        canvas.addChild(layer);
+
+        layer.destroy();
+
+        expect(child.isDestroyed()).toBe(true);
+        expect(layer.getAllChildren()).toEqual([child]);
+    });
+
     test("the elements destroyed together leave each container/canvas together, and the others keep their order", async function () {
         const elements = ["a", "b", "c", "d", "e"].map(() => makeRect(WALL));
         const children = [0, 1, 2, 3].map((a) => {
