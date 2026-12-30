@@ -728,8 +728,8 @@ class Level extends Game.Scene {
             delay: 30, // The next level after 30 seconds.
             interval: false,
         });
-        this.listen(window, "keydown", ({ code }) => {
-            if (code === "KeyP") this.paused = !this.paused;
+        this.listen(window, "keydown", ({ code, repeat }) => {
+            if (code === "KeyP" && !repeat) this.paused = !this.paused;
             if (code === "Escape") Game.setScene(new Menu());
         });
     }
@@ -745,11 +745,15 @@ A scene removes what was added through it:
 - `listen()` listens to the window, the document, an HTML element, or an object of the engine such as `grid.events`.
 - `onExit()` calls a function when the scene ends. Use it for everything else: `this.onExit(() => message.clear())`.
 
-What you add with `Game.addElement()` or `Game.addToGameLoop()` stays when the scene changes, such as music or a score. A `Game.Timeout` or a `Game.Stopwatch` isn't part of a scene either, so clear it in `onExit()`.
+What you add with `Game.addElement()` or `Game.addToGameLoop()` stays when the scene changes, such as a score. Some objects of the engine add things themselves, and these stay too:
 
-Set `scene.paused = true` to stop its callbacks, and the logic, tweens and `collision` events of its elements. They go on from the same point. The scene is still drawn and still listens, so a key can resume it. To resume with a gamepad, add a callback with `whilePaused: true`. Sounds, the camera and everything outside of the scene go on.
+- The bullets of a `Game.Weapon` go into its `bulletContainer`. Use a container that you added to the scene, not the canvas.
+- A `Game.ElementGrid` adds its `background`. Remove it with `this.onExit(() => grid.clear())`.
+- A `Game.Timeout` and a `Game.Stopwatch` use the game loop. Call `timeout.clear()` or `stopwatch.stop()` in `onExit()`.
 
-When you change the scene in a callback, a tween, `logic()` or a collision, it happens at the end of that update. Anywhere else it happens right away. To start a level over, call `Game.setScene()` with a new one. After an `await` in `enter()`, check `this.active`: the player may have left the scene, and adding to it throws an error then.
+Set `scene.paused = true` to stop its callbacks, and the logic, tweens and `collision` events of its elements. They go on from the same point. The scene is still drawn and still listens, so a key can resume it. To resume with a gamepad, add a callback with `whilePaused: true`. Sounds, the camera and everything outside of the scene go on, and so does the `timeout` of a `Game.Text`.
+
+When you change the scene in a callback, a tween, `logic()` or a collision, it happens at the end of that update. In `enter()`, `exit()` and `onExit()` it waits for the change under way, and anywhere else it happens right away. The key press or click that led to a scene isn't for it, so the Space that starts a level doesn't also make the player jump. What follows from the same press does reach the scene: a `keyup`, or the `click` after a `pointerdown`. To start a level over, call `Game.setScene()` with a new one. After an `await` in `enter()`, check `this.active`: the player may have left the scene, and adding to it throws an error then.
 
 [Snake](examples/snake/scenes.ts) has a start, a pause and an end. In [Echo Woods](examples/echo_woods/scene.ts), each room is a scene.
 

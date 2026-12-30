@@ -267,6 +267,206 @@ describe("changing the scene", () => {
     });
 });
 
+describe("the input that led to a scene isn't for it", () => {
+    const space = (type = "keydown") =>
+        document.body.dispatchEvent(
+            new KeyboardEvent(type, { code: "Space", key: " ", bubbles: true }),
+        );
+    // the scene can hear the key before or after the engine's own listener on the window
+    for (const target of [document.body, window]) {
+        const name = target === window ? "the window" : "the body";
+
+        test(`a key heard on ${name}`, () => {
+            const before = new Game.Keyboard({ jump: "Space" });
+            const fresh = new Game.Input(
+                { jump: "Space" },
+                { requireFreshPress: true },
+            );
+            let inside: Game.Input<"jump"> | undefined;
+            const heard = vi.fn();
+            const level = new Test((scene) => {
+                inside = new Game.Input({ jump: "Space" });
+                scene.listen(window, "keydown", heard);
+            });
+            setScene(
+                new Test((scene) =>
+                    scene.listen(target, "keydown", () => setScene(level)),
+                ),
+            );
+            space();
+            expect(getScene()).toBe(level);
+            expect(heard).not.toHaveBeenCalled();
+            const pressed = () =>
+                [before, fresh, inside].map((keys) => [
+                    keys?.wasPressed("jump"),
+                    keys?.getPresses().length,
+                ]);
+            expect(pressed()).toEqual(Array(3).fill([false, 0]));
+            expect(fresh.wasPressedWithin("jump", 1)).toBe(false);
+            expect(inside?.wasPressedWithin("jump", 1)).toBe(false);
+            // it's still down
+            expect(before.isHeld("jump")).toBe(true);
+            expect(fresh.isHeld("jump")).toBe(true);
+            run(1);
+
+            space("keyup");
+            space();
+            expect(heard).toHaveBeenCalledTimes(1);
+            expect(pressed()).toEqual(Array(3).fill([true, 1]));
+        });
+    }
+
+    test("a buffered press, when the scene changes in an update", () => {
+        const keys = new Game.Input({ jump: "Space" });
+        setScene(
+            new Test((scene) =>
+                scene.addToGameLoop(() => {
+                    if (keys.wasPressed("jump")) setScene(new Test());
+                }),
+            ),
+        );
+        space();
+        run(1);
+        expect(keys.wasPressedWithin("jump", 1)).toBe(false);
+    });
+
+    test("a click that goes on to the window, or to another canvas", () => {
+        const layer = new Game.Canvas({ width: 100, height: 100 });
+        const id = Game.addCanvas(layer);
+        const heard = vi.fn();
+        const once = vi.fn();
+        const clicked = vi.fn();
+        const level = new Test((scene) => {
+            const child = box();
+            const below = new Game.Container({ children: child });
+            below.setPosition(50, 50);
+            child.addEventListener("click", clicked);
+            below.addEventListener("click", clicked);
+            scene.addElement(below);
+            scene.listen(window, "click", heard);
+            scene.listen(window, "click", once, { once: true });
+        });
+        setScene(
+            new Test((scene) => {
+                const button = box();
+                button.setPosition(50, 50);
+                button.addEventListener("click", () => setScene(level));
+                scene.addElement(button, id);
+            }),
+        );
+        const click = () =>
+            layer.getHtmlCanvasElement().dispatchEvent(
+                new MouseEvent("click", {
+                    clientX: 50,
+                    clientY: 50,
+                    bubbles: true,
+                }),
+            );
+        click();
+        expect(getScene()).toBe(level);
+        for (const listener of [heard, once, clicked]) {
+            expect(listener).not.toHaveBeenCalled();
+        }
+        click();
+        click();
+        expect(heard).toHaveBeenCalledTimes(2);
+        expect(once).toHaveBeenCalledTimes(1);
+        expect(clicked).toHaveBeenCalledTimes(4); // the child and its container
+    });
+
+    test("a press of a touch button, heard before the button", () => {
+        const input = new Game.Input({ jump: "Space" });
+        const button = document.body.appendChild(
+            document.createElement("button"),
+        );
+        button.setPointerCapture = () => {}; // there's no real pointer to capture
+        input.bindButton("jump", button);
+        setScene(
+            new Test((scene) =>
+                scene.listen(window, "pointerdown", () => setScene(null), {
+                    capture: true,
+                }),
+            ),
+        );
+        const press = () =>
+            button.dispatchEvent(
+                new PointerEvent("pointerdown", { bubbles: true }),
+            );
+        press();
+        expect(getScene()).toBeNull();
+        expect(input.wasPressed("jump")).toBe(false);
+        expect(input.isHeld("jump")).toBe(true);
+        press();
+        expect(input.wasPressed("jump")).toBe(true);
+        button.remove();
+    });
+
+    test("a pointer press on the canvas", async () => {
+        await Game.init({
+            container: document.body,
+            width: 100,
+            height: 100,
+            startPaused: true,
+            pointerEvents: true,
+        });
+        const layer = new Game.Canvas({ width: 100, height: 100 });
+        const id = Game.addCanvas(layer);
+        const shoot = vi.fn();
+        const drag = vi.fn();
+        const level = new Test((scene) => {
+            const below = box();
+            below.setPosition(50, 50);
+            below.addEventListener("pointerdown", drag);
+            scene.addElement(below);
+            scene.listen(layer, "pointerdown", shoot);
+        });
+        setScene(
+            new Test((scene) => {
+                const button = box();
+                button.setPosition(50, 50);
+                button.addEventListener("pointerdown", () => setScene(level));
+                scene.addElement(button, id);
+            }),
+        );
+        const press = () =>
+            layer.getHtmlCanvasElement().dispatchEvent(
+                new PointerEvent("pointerdown", {
+                    clientX: 50,
+                    clientY: 50,
+                    bubbles: true,
+                }),
+            );
+        press();
+        expect(getScene()).toBe(level);
+        expect(shoot).not.toHaveBeenCalled();
+        expect(drag).not.toHaveBeenCalled();
+        press();
+        expect(shoot).toHaveBeenCalledTimes(1);
+        expect(drag).toHaveBeenCalledTimes(1);
+    });
+
+    test("but the engine's own events while it's set up are", () => {
+        const collided = vi.fn();
+        const level = new Test((scene) => {
+            const grid = new Game.ElementGrid({
+                squareSize: 10,
+                columns: 2,
+                lines: 2,
+            });
+            scene.listen(grid.events, "collision", collided);
+            grid.add(box(), 0, 0);
+            grid.add(box(), 0, 0);
+        });
+        setScene(
+            new Test((scene) =>
+                scene.listen(window, "keydown", () => setScene(level)),
+            ),
+        );
+        space();
+        expect(collided).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe("what belongs to a scene", () => {
     test("elements on any canvas, but not the ones that were taken out", () => {
         const layer = new Game.Canvas({ width: 100, height: 100 });
@@ -303,6 +503,30 @@ describe("what belongs to a scene", () => {
         expect([often, once].map((call) => call.mock.calls.length)).toEqual([
             3, 1,
         ]);
+    });
+
+    test("what onExit() destroys isn't drawn with the next scene", async () => {
+        const outlined = () =>
+            new Test((scene) => {
+                const grid = new Game.ElementGrid({
+                    squareSize: 10,
+                    columns: 2,
+                    lines: 2,
+                    background: { color: "gray", fill: false },
+                });
+                scene.onExit(() => grid.clear());
+            });
+        setScene(outlined());
+        Game.addToGameLoop(() => setScene(new Test()), { interval: false });
+        run(1); // the change at the end of an update
+        expect(onCanvas()).toEqual([]);
+
+        Game.startGameLoop();
+        setScene(outlined());
+        setScene(new Test()); // any other change, before the next frame
+        await Promise.resolve();
+        expect(onCanvas()).toEqual([]);
+        Game.stopGameLoop();
     });
 
     test("onExit() runs the newest first, while everything is still there", () => {
@@ -381,6 +605,53 @@ describe("an error", () => {
         expect(onCanvas()).toEqual([]);
         run(1);
         expect(loop).not.toHaveBeenCalled();
+    });
+
+    test("in destroy() doesn't keep the others on the screen", () => {
+        class Fragile extends Game.Rectangle {
+            override destroy() {
+                super.destroy();
+                throw new Error("from destroy");
+            }
+        }
+        const layer = new Game.Canvas({ width: 100, height: 100 });
+        const id = Game.addCanvas(layer);
+        const late = vi.fn();
+        const others = [box(), box(), box()];
+        setScene(
+            new Test((scene) => {
+                scene.addElement([
+                    others[0],
+                    new Fragile({ width: 1, height: 1, color: "red" }),
+                    others[1],
+                ]);
+                scene.addElement(others[2], id);
+                for (const element of others) {
+                    new Game.Tween(element).wait(0.1).call(late).start();
+                }
+            }),
+        );
+        const next = new Test();
+        expect(() => setScene(next)).toThrow("from destroy");
+        expect(getScene()).toBe(next);
+        run(3);
+        expect(onCanvas()).toEqual([]);
+        expect(layer.getAllChildren()).toEqual([]);
+        expect(others.every((one) => one.isDestroyed())).toBe(true);
+        expect(late).not.toHaveBeenCalled();
+    });
+
+    test("in an update doesn't keep the scene from changing right away", () => {
+        Game.addToGameLoop(
+            () => {
+                throw new Error("in the loop");
+            },
+            { interval: false },
+        );
+        expect(() => Game.step(0.1)).toThrow("in the loop");
+        const next = new Test();
+        setScene(next);
+        expect(getScene()).toBe(next);
     });
 
     test("in an update doesn't keep the scene from changing later", () => {
@@ -488,6 +759,24 @@ describe("paused", () => {
         scene.paused = false;
         run(1);
         expect(hits).toHaveBeenCalledTimes(8);
+    });
+
+    test("stops collision events with an element that was there before", () => {
+        const [outside, inside] = [box(), box()];
+        const hits = vi.fn();
+        for (const element of [outside, inside]) {
+            element.category = element.collidesWith = 1;
+            element.addEventListener("collision", hits);
+        }
+        Game.addElement(outside);
+        const scene = new Test((self) => self.addElement(inside));
+        setScene(scene);
+        scene.paused = true;
+        run(1);
+        expect(hits).not.toHaveBeenCalled();
+        scene.paused = false;
+        run(1);
+        expect(hits).toHaveBeenCalledTimes(2);
     });
 
     test("is still drawn", () => {

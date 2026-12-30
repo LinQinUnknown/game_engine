@@ -42,6 +42,7 @@ class KeyState {
         if (change.pad === undefined) {
             if (this.held.has(change.code)) return false;
             this.held.add(change.code);
+            if (wasSeen()) return false;
             this.pressed.add(change.code);
         }
         this.presses.push(change);
@@ -65,6 +66,7 @@ class KeyState {
 }
 
 const SHARED = new KeyState();
+let SEEN: Event | undefined; // the press that led to the current scene, which isn't for it
 const REPORTED_KEYS = new Map<string, string>(); // code to key, for releases missing their physical code
 
 type KeyLayout = Pick<ReadonlyMap<string, string>, "get">;
@@ -543,8 +545,15 @@ export class Input<Action extends string> extends Keyboard<Action> {
     }
 
     private press(action: Action) {
+        if (wasSeen()) return;
         this.presses.push(action);
         this.buffer.press(action);
+    }
+
+    /** @internal */
+    _dropPresses() {
+        this.buffer.clear();
+        this._endStep();
     }
 
     /** @internal */
@@ -847,6 +856,7 @@ export function _reset() {
     KEYBOARD_FOCUSED = null;
     DIALOG_OPENER = null;
     REFOCUSING = false;
+    SEEN = undefined;
 }
 
 /**
@@ -860,6 +870,26 @@ export function _endUpdate(deltaTime = 0) {
     }
     SHARED.clearChanges();
     GAMEPAD_RELEASES.length = 0;
+}
+
+/**
+ * Called when the game goes to another scene: the presses so far were for the one before. What's held stays held.
+ *
+ * @param event The browser event that's being dispatched, if any. It can still be on its way to the keyboards.
+ * @internal
+ */
+export function _dropPresses(event: Event | undefined) {
+    SEEN = event;
+    _endUpdate();
+
+    for (const keyboard of ALL_KEYBOARDS) {
+        if (keyboard instanceof Input) keyboard._dropPresses();
+    }
+}
+
+// Whether the event that's being dispatched already led to the current scene.
+function wasSeen() {
+    return SEEN !== undefined && globalThis.event === SEEN;
 }
 
 /**

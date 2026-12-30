@@ -1,6 +1,7 @@
 import type { Element } from "./element.js";
 import { EventDispatcher } from "./event_dispatcher.js";
 import * as Game from "./game.js";
+import { _dropPresses } from "./keyboard.js";
 
 export interface SceneLoopOptions extends Game.GameLoopOptions {
     /** Go on calling it while the scene is paused, for example to resume with a gamepad. `false` by default. */
@@ -27,8 +28,8 @@ let changing = false;
  *
  *             this.addElement(player);
  *             this.addToGameLoop((deltaTime) => { player.x += 50 * deltaTime; });
- *             this.listen(window, "keydown", ({ key }) => {
- *                 if (key === "p") this.paused = !this.paused;
+ *             this.listen(window, "keydown", ({ key, repeat }) => {
+ *                 if (key === "p" && !repeat) this.paused = !this.paused;
  *                 if (key === "Escape") Game.setScene(new Menu());
  *             });
  *         }
@@ -42,12 +43,13 @@ export class Scene {
     /**
      * Stop the callbacks of the scene, and the logic, tweens and `collision` events of its elements. They go on from
      * the same point. It's still drawn, and its listeners still work, so a key can resume it. Sounds, the camera and
-     * what's outside of the scene go on.
+     * what's outside of the scene go on, and so does the `timeout` of a `Text`.
      */
     paused = false;
 
     private _active = false;
     private _exits: (() => void)[] = [];
+    private _cause: Event | undefined; // the browser event that led to this scene, which isn't for it
 
     /** Whether it's the current scene. Check it after an `await`, as the game can be in another scene by then. */
     get active() {
@@ -62,7 +64,8 @@ export class Scene {
 
     /**
      * Add elements to a canvas, for as long as the scene lasts. They're destroyed when it ends. One that's taken out
-     * of the canvas before that (with `Game.removeElement()`) no longer belongs to the scene.
+     * of the canvas before that (with `Game.removeElement()`) no longer belongs to the scene. Neither does one that's
+     * added again with the canvas' own `addChild()`, so move it to the front with `bringToFront()`.
      *
      * @param canvasId The canvas, the first one by default.
      */
@@ -92,9 +95,9 @@ export class Scene {
 
     /**
      * Listen to an event of the page or of an object of the engine, for as long as the scene lasts. It also works
-     * while the scene is paused.
+     * while the scene is paused. The click or key press that led to the scene isn't for it, so it's skipped.
      *
-     * @param options For events of the page, like in `addEventListener()`.
+     * @param options Like in `addEventListener()`. Only `once` is for the objects of the engine too.
      */
     listen<K extends keyof WindowEventMap>(
         target: Window,
@@ -128,22 +131,30 @@ export class Scene {
     ) {
         this._checkActive();
 
+        // `once` counts the events that aren't skipped
+        const { once, ...others } = options ?? {};
+        const remove = () => {
+            if (target instanceof EventDispatcher) {
+                target.removeEventListener(type, call);
+            } else {
+                target.removeEventListener(type, call, others);
+            }
+        };
         // its own function, so that it doesn't take away the same listener added by something else
-        const call = (event: any) => listener(event);
+        const call = (event: any) => {
+            // the pointer events of the engine have the browser's one inside
+            if (this._isCause(event) || this._isCause(event?.event)) return;
+            if (once) remove();
+            listener(event);
+        };
 
         if (target instanceof EventDispatcher) {
             target.addEventListener(type, call);
         } else {
-            target.addEventListener(type, call, options);
+            target.addEventListener(type, call, others);
         }
 
-        this._exits.push(() => {
-            if (target instanceof EventDispatcher) {
-                target.removeEventListener(type, call);
-            } else {
-                target.removeEventListener(type, call, options);
-            }
-        });
+        this._exits.push(remove);
     }
 
     /** Call a function when the scene ends, to remove something else: `this.onExit(() => message.clear())`. */
@@ -161,7 +172,13 @@ export class Scene {
     }
 
     /** @internal */
+    _isCause(event: unknown) {
+        return event !== undefined && event === this._cause;
+    }
+
+    /** @internal */
     _start() {
+        this._cause = globalThis.event;
         this.paused = false;
         this._active = true;
         this.enter();
@@ -187,21 +204,28 @@ export class Scene {
         }
 
         this._active = false;
-        attempt(() => Game._removeScene(this));
+        Game._removeScene(this, attempt);
     }
 }
 
 /**
- * Go to another scene, or to none with `null`. The one before is left first (see `Scene`). The same scene again starts
- * it over.
+ * Go to another scene, or to none with `null`. The one before is left first (see `Scene`). To start a level over, make
+ * a new one: the same object is entered again, but the elements that it keeps in its fields were destroyed.
  *
  * In the game's logic (a callback, a tween, `logic()`, a collision) it happens at the end of the update, so the code
- * after it still runs in the old scene. Anywhere else it happens right away.
+ * after it still runs in the old scene. In `enter()`, `exit()` and `onExit()` it waits for the change under way.
+ * Anywhere else it happens right away.
+ *
+ * The key press or click that led to a scene isn't for it: its listeners, its elements and the `Keyboard` skip it. A
+ * key that's still down counts as held, and later events of the same press (`keyup`, or `click` after `pointerdown`) do
+ * reach it.
  */
 export function setScene(scene: Scene | null) {
     next = scene;
 
     if (!Game._isUpdating()) {
+        // what's destroyed on the way isn't drawn with the next scene
+        queueMicrotask(Game._flushDestroyed);
         _changeScene();
     }
 }
@@ -227,6 +251,7 @@ export function _changeScene() {
 
         current?._end(errors);
         current = scene;
+        _dropPresses(globalThis.event);
 
         try {
             scene?._start();

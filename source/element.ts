@@ -637,6 +637,10 @@ export abstract class Element extends EventDispatcher {
      * @param event Either a mouse up, mouse down or click event.
      */
     dispatchMouseClickEvent(event: MouseEvent) {
+        if (this._getScene()?._isCause(event)) {
+            return;
+        }
+
         if (this._container) {
             this._container.dispatchMouseClickEvent(event);
         }
@@ -787,13 +791,16 @@ export abstract class Element extends EventDispatcher {
     }
 
     /**
-     * Whether it's in a scene that's paused, directly or through containers.
+     * The scene it's in, directly or through containers.
      * @internal
      */
-    _isInPausedScene(): boolean {
-        return this._container
-            ? this._container._isInPausedScene()
-            : (this._scene?.paused ?? false);
+    _getScene(): Scene | null {
+        return this._container ? this._container._getScene() : this._scene;
+    }
+
+    /** @internal */
+    _isInPausedScene() {
+        return this._getScene()?.paused ?? false;
     }
 
     /**

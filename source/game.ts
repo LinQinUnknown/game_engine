@@ -241,7 +241,7 @@ function teardown() {
     detachGPUListener = undefined;
     pauseLoop();
     disableMouseMoveEvents();
-    flushDestroyed();
+    _flushDestroyed();
 
     CANVAS_CONTAINER.removeEventListener("click", clickEvents);
     CANVAS_CONTAINER.removeEventListener("mousedown", clickEvents);
@@ -725,7 +725,7 @@ export function _safeDestroy(element: Element) {
             DESTROY_SCHEDULED = false;
 
             if (ANIMATION_ID === null) {
-                flushDestroyed();
+                _flushDestroyed();
             }
         });
     }
@@ -733,8 +733,9 @@ export function _safeDestroy(element: Element) {
 
 /**
  * Destroy the elements that were marked to be destroyed (with `Element.destroy()`).
+ * @internal
  */
-function flushDestroyed() {
+export function _flushDestroyed() {
     const elements = TO_BE_DESTROYED.splice(0);
 
     detachTogether(elements);
@@ -827,9 +828,14 @@ export function _addSceneCallback(
 
 /**
  * Remove the callbacks of a scene, and destroy its elements.
+ *
+ * @param attempt Calls a function, and keeps its error for later.
  * @internal
  */
-export function _removeScene(scene: Scene) {
+export function _removeScene(
+    scene: Scene,
+    attempt: (callback: () => void) => void,
+) {
     for (let a = CALLBACKS.length - 1; a >= 0; a--) {
         if (CALLBACKS[a].scene === scene) {
             CALLBACKS[a].removed = true;
@@ -837,15 +843,18 @@ export function _removeScene(scene: Scene) {
         }
     }
 
-    for (const canvas of ALL_CANVAS) {
+    // right away, so that they aren't drawn together with the next scene
+    const removed = ALL_CANVAS.flatMap((canvas) => {
         const elements = canvas
             .getAllChildren()
             .filter((element) => element._scene === scene);
 
-        // right away, so that they aren't drawn together with the next scene
         canvas._removeChildren(new Set(elements));
-        for (const element of elements) element.destroy();
-    }
+
+        return elements;
+    });
+
+    for (const element of removed) attempt(() => element.destroy());
 }
 
 /**
@@ -1128,7 +1137,11 @@ function updateLogic(deltaTime: number) {
         UPDATING = false;
     }
 
-    _changeScene();
+    try {
+        _changeScene();
+    } finally {
+        _flushDestroyed(); // by the scene that ended
+    }
 }
 
 function runLogic(deltaTime: number) {
@@ -1156,7 +1169,7 @@ function runLogic(deltaTime: number) {
     CollisionDetection.checkCollision();
 
     // destroy the deferred elements
-    flushDestroyed();
+    _flushDestroyed();
 
     // the key presses/releases were seen by this update
     Keyboard._endUpdate(deltaTime);

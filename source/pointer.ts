@@ -107,6 +107,7 @@ export function listenForPointers(
             (pressing && capture
                 ? ACTIONS.some((action) => element.hasListeners(action))
                 : element.hasListeners(type)) &&
+            !element._getScene()?._isCause(event) &&
             !pathOf(element).some((parent) => received.has(parent));
         for (const canvas of layers) {
             if (drag && !ending && active.get(pointerId) !== drag) return;
