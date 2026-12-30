@@ -90,6 +90,7 @@ try {
     await checkCulling(page);
     await run("snake", "main");
     await checkSnake(page);
+    await checkLog(page);
     await run("echo_woods");
     await checkEchoWoods(page);
     await checkEchoWoodsTouch(browser, base);
@@ -342,6 +343,21 @@ async function checkSnake(page) {
     await page.clock.runFor(500);
     assert.equal(await countSnake(), 400);
     console.log("Checked the scenes of Snake.");
+}
+
+// Safari and Firefox leave the message out of the stack.
+async function checkLog(page) {
+    const text = await page.evaluate(() => {
+        const error = new Error("The reason");
+        error.stack = Array(50).fill("somewhere@example.js:1:1").join("\n");
+        console.error(error);
+        const log = document.querySelector(".ExampleLog-messages");
+        const { top, bottom } = log.getBoundingClientRect();
+        const start = log.lastChild.getBoundingClientRect().top;
+        return start >= top && start < bottom ? log.innerText : "out of view";
+    });
+    assert.match(text, /The reason\s+somewhere@example/);
+    console.log("Checked that the log starts with the reason of an error.");
 }
 
 async function checkEchoWoods(page) {

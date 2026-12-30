@@ -183,14 +183,12 @@ runOnLoad(async () => {
 
     function finish() {
         const rewinds = rooms.reduce((sum, { run }) => sum + run.rewinds, 0);
-        const body = document.createElement("div");
         const result = document.createElement("strong");
 
         result.textContent = describeResult(steps, rewinds);
-        body.append("You found the way out", result);
 
         const message = new Game.Message({
-            body,
+            body: ["You found the way out", result],
             label: "You found the way out",
             container: Game.getCanvasContainer(),
             background: true,

@@ -22,13 +22,20 @@ function getLogDocument() {
     return document;
 }
 
+/** The stack of an error, with its message. Safari and Firefox leave it out of the stack. */
+function formatError(error: Error) {
+    const { stack = "" } = error;
+
+    return stack.includes(error.message) ? stack : `${error}\n${stack}`;
+}
+
 function formatLogValue(value: unknown) {
     if (typeof value === "string") {
         return value;
     }
 
     if (value instanceof Error) {
-        return value.stack || value.message;
+        return formatError(value);
     }
 
     if (value instanceof Element) {
@@ -223,7 +230,8 @@ function createExampleLog() {
                 messages.firstElementChild?.remove();
             }
 
-            messages.scrollTop = messages.scrollHeight;
+            // to the end, but not past the start of a long message
+            messages.scrollTop = message.offsetTop - messages.offsetTop;
         },
         clear() {
             messages.replaceChildren();
@@ -338,9 +346,7 @@ if (!modulePath) {
         reportError(error);
         showError(
             `Unable to load example module:\n${modulePath}\n\n${
-                error instanceof Error
-                    ? error.stack || error.message
-                    : String(error)
+                error instanceof Error ? formatError(error) : String(error)
             }`,
         );
     }
