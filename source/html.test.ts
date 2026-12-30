@@ -89,6 +89,21 @@ describe("Value and Button", function () {
         expect(value.element.textContent).toBe("max");
     });
 
+    test("Value formats numbers and keeps the original value", function () {
+        const value = new Value({
+            value: 0,
+            format: (score) => `${score} pts`,
+        });
+
+        expect(value.element.textContent).toBe("0 pts");
+        value.setValue(12);
+        expect(value.element.textContent).toBe("12 pts");
+        expect(value.getValue()).toBe(12);
+
+        value.setValue("max");
+        expect(value.element.textContent).toBe("max");
+    });
+
     test("Button calls its callback when clicked, unless it's inactive", function () {
         const callback = vi.fn();
         const button = new Button({ value: "Go", callback });
@@ -287,6 +302,37 @@ describe("Range", function () {
 
         expect(label.textContent).toBe("1.50");
         expect(input.step).toBe("0.25");
+    });
+
+    test("formats the live and committed labels without changing the slider's numbers", function () {
+        const onInput = vi.fn();
+        const range = new Range({
+            min: 0,
+            max: 2,
+            value: 1.5,
+            step: 0.25,
+            format: new Intl.NumberFormat("de", { minimumFractionDigits: 2 })
+                .format,
+            onInput,
+        });
+        const { input, label } = parts(range);
+
+        expect(label.textContent).toBe("1,50");
+        expect(input.valueAsNumber).toBe(1.5);
+        input.value = "1.25";
+        input.dispatchEvent(new Event("input"));
+        expect(label.textContent).toBe("1,25");
+        expect(input.getAttribute("aria-valuetext")).toBe("1,25");
+        expect(onInput).toHaveBeenCalledWith(range, 1.25);
+        expect(range.getValue()).toBe(1.5);
+
+        input.dispatchEvent(new Event("change"));
+        expect(label.textContent).toBe("1,25");
+        expect(range.getValue()).toBe(1.25);
+        range.setValue(2);
+        expect(label.textContent).toBe("2,00");
+        expect(input.getAttribute("aria-valuetext")).toBe("2,00");
+        expect(input.valueAsNumber).toBe(2);
     });
 
     test("updates the label while dragging, and the value (and calls onChange) when changed", function () {
