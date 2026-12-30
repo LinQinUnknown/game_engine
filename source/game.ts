@@ -12,7 +12,7 @@ import { Canvas, type CanvasArgs } from "./canvas.js";
 import type { Container } from "./container.js";
 import {
     _changeScene,
-    setScene,
+    _closeScene,
     type Scene,
     type SceneLoopOptions,
 } from "./scene.js";
@@ -264,7 +264,7 @@ export function _reset() {
     UPDATING = false;
 
     try {
-        setScene(null);
+        _closeScene();
     } finally {
         resetState();
     }

@@ -490,6 +490,21 @@ describe("what belongs to a scene", () => {
         expect(group.getAllChildren()).toEqual([moved]);
     });
 
+    test("the elements before one that can't be added", () => {
+        const [first, destroyed, last] = [box(), box(), box()];
+        destroyed.destroy();
+        Game.addElement(last); // it was there before, and isn't reached
+        const scene = new Test();
+        setScene(scene);
+        expect(() => scene.addElement([first, destroyed, last])).toThrow(
+            /destroyed/,
+        );
+        expect(onCanvas()).toContain(first);
+        setScene(null);
+        expect(first.isDestroyed()).toBe(true);
+        expect(onCanvas()).toEqual([last]);
+    });
+
     test("callbacks with a delay, and ones that are called once", () => {
         const often = vi.fn();
         const once = vi.fn();
@@ -583,6 +598,9 @@ describe("an error", () => {
     });
 
     test("while leaving still cleans up and enters the next one", () => {
+        const reportError = vi
+            .spyOn(window, "reportError")
+            .mockImplementation(() => {});
         const others = vi.fn();
         const loop = vi.fn();
         const broken = new Test((scene) => {
@@ -599,12 +617,41 @@ describe("an error", () => {
         setScene(broken);
         const next = new Test();
         expect(() => setScene(next)).toThrow("from exit");
+        expect(reportError).toHaveBeenCalledExactlyOnceWith(
+            new Error("from onExit"),
+        );
         expect(getScene()).toBe(next);
         expect(next.active).toBe(true);
         expect(others).toHaveBeenCalledTimes(1);
         expect(onCanvas()).toEqual([]);
         run(1);
         expect(loop).not.toHaveBeenCalled();
+    });
+
+    test("is reported when it isn't the first one of a change", () => {
+        const reportError = vi
+            .spyOn(window, "reportError")
+            .mockImplementation(() => {});
+        const [first, second, third] = ["exit", "onExit", "enter"].map(
+            (name) => new Error(name),
+        );
+        const leaving = new Test((scene) =>
+            scene.onExit(() => {
+                throw second;
+            }),
+        );
+        leaving.exit = () => {
+            throw first;
+        };
+        setScene(leaving);
+        expect(() =>
+            setScene(
+                new Test(() => {
+                    throw third;
+                }),
+            ),
+        ).toThrow(first);
+        expect(reportError.mock.calls).toEqual([[second], [third]]);
     });
 
     test("in destroy() doesn't keep the others on the screen", () => {
@@ -812,6 +859,18 @@ test("resetting the game leaves the scene", async () => {
     expect(getScene()).toBeNull();
     expect(scene.left).toBe(1);
     expect(heard).not.toHaveBeenCalled();
+    stubCanvasContext();
+});
+
+test("resetting the game doesn't go to the scene that exit() asks for", () => {
+    const other = new Test();
+    const enter = vi.spyOn(other, "enter");
+    const scene = new Test();
+    scene.exit = () => setScene(other);
+    setScene(scene);
+    resetGame();
+    expect(getScene()).toBeNull();
+    expect(enter).not.toHaveBeenCalled();
     stubCanvasContext();
 });
 

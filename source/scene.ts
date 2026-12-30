@@ -14,6 +14,7 @@ export type SceneListenOptions = Omit<AddEventListenerOptions, "signal">;
 let current: Scene | null = null;
 let next: Scene | null | undefined; // `undefined` when there's nothing to change to
 let changing = false;
+let closing = false; // while the game is reset, no other scene starts
 
 /**
  * One screen of a game: a menu, a level, "game over". What's added through the scene is removed when the game goes to
@@ -76,8 +77,11 @@ export class Scene {
             ? (element as readonly Element[]).slice()
             : [element as Element];
 
-        Game.addElement(elements, canvasId);
-        for (const one of elements) one._scene = this;
+        // one at a time, as the ones before one that can't be added belong to the scene too
+        for (const one of elements) {
+            Game.addElement(one, canvasId);
+            one._scene = this;
+        }
     }
 
     /**
@@ -219,9 +223,12 @@ export class Scene {
  * The key press or click that led to a scene isn't for it: its listeners, its elements and the `Keyboard` skip it. A
  * key that's still down counts as held, and later events of the same press (`keyup`, or `click` after `pointerdown`) do
  * reach it.
+ *
+ * An error in `enter()`, `exit()` or the cleanup doesn't stop the change. The first one is thrown at the end, and any
+ * others are reported with `reportError()`.
  */
 export function setScene(scene: Scene | null) {
-    next = scene;
+    next = closing ? null : scene;
 
     if (!Game._isUpdating()) {
         // what's destroyed on the way isn't drawn with the next scene
@@ -233,6 +240,20 @@ export function setScene(scene: Scene | null) {
 /** The current scene, or `null`. */
 export function getScene() {
     return current;
+}
+
+/**
+ * Leave the scene, and don't go to another one that its `exit()` asks for.
+ * @internal
+ */
+export function _closeScene() {
+    closing = true;
+
+    try {
+        setScene(null);
+    } finally {
+        closing = false;
+    }
 }
 
 /**
@@ -261,5 +282,19 @@ export function _changeScene() {
     }
 
     changing = false;
-    if (errors.length > 0) throw errors[0];
+
+    const [first, ...others] = errors;
+
+    others.forEach(report);
+    if (errors.length > 0) throw first;
+}
+
+function report(error: unknown) {
+    if (typeof reportError === "function") {
+        reportError(error);
+    } else {
+        queueMicrotask(() => {
+            throw error;
+        });
+    }
 }
