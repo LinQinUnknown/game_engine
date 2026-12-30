@@ -1,6 +1,8 @@
 # Updating from 5.3 to 5.4
 
-A game needs no changes. 5.4 only adds to the engine: [scenes](README.md#scenes), [tilemaps](README.md#tilemaps), and a `format` option for `Html.Range` and `Html.Value`.
+Most games need no changes. 5.4 adds [scenes](README.md#scenes), [tilemaps](README.md#tilemaps), and a `format` option for `Html.Range` and `Html.Value`.
+
+Check your sliders if you set one to a value outside of its range or between two steps. `getValue()` now returns the value that the slider moved to. With `max: 10`, `setValue(12)` gives 10, and it gave 12 before.
 
 A game that already has screens of its own can move to scenes one screen at a time. What it adds with `Game.addElement()` and `Game.addToGameLoop()` stays until the game removes it, as before.
 

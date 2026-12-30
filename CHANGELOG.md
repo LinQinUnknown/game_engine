@@ -16,7 +16,8 @@ entries of 3.0.0 first.
 Make games out of screens with scenes, and levels out of tiles with maps from
 the Tiled editor. The new Echo Woods example uses both. Snake now has a start,
 a pause and an end, and four more examples start over with a new scene. Games
-made for 5.3 need no changes.
+made for 5.3 keep working. If yours sets a slider to a value that it can't
+have, check the [migration guide](MIGRATION.md).
 
 ### Added
 
@@ -26,6 +27,14 @@ made for 5.3 need no changes.
 - Move characters through a map with `Game.moveBox()`: solid tiles, one-way platforms, slopes, and moving boxes to stand on. It works in the steps of a `Timeline` or a `Rollback`.
 - Play Echo Woods, a new example with five puzzle rooms. Go back in time, and work together with an echo of what you did before.
 - Pass a `format` function to `Html.Range` and `Html.Value` to display numbers in the player's language or add units.
+
+### Changed
+
+- When you set an `Html.Range` to a value outside of its range or between two steps, `getValue()` returns the value it moved to, not the one you set. Its label also shows the decimals of the minimum, as the steps start there.
+
+### Fixed
+
+- An error while one element is destroyed no longer keeps the rest of its container from being destroyed.
 
 ## [5.3.0] - 2026-12-24
 
