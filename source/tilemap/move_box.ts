@@ -14,8 +14,10 @@ export interface ObstacleBox extends Box {
     /** Only stop what comes down on its top. */
     readonly oneWay?: boolean;
     /**
-     * How far it has moved up (negative) or down in this step. Move it before the boxes that can stand on it. Then a
-     * box that was above it lands on it, even if it has risen past its feet. It doesn't lift a box into a ceiling.
+     * How far it has moved up (negative) or down in this step, or 0. Leave it out for something that never moves.
+     *
+     * Move a lift before the boxes that can stand on it. Then a box that was above it lands on it, even if it has risen
+     * past its feet. It doesn't lift a box into a ceiling, or into a solid box without a `dy`.
      */
     readonly dy?: number;
 }
@@ -30,8 +32,8 @@ export interface MoveBoxArgs {
     /** How far to move it, in pixels. */
     dy: number;
     /**
-     * What else can stop it. One that stands on its head doesn't keep it from going up a slope or with a lift: move
-     * that one after it.
+     * What else can stop it. One with a `dy` that stands on its head makes room when it goes up a slope or with a lift,
+     * so move that one after it.
      */
     boxes?: readonly ObstacleBox[];
     /** Fall through the one-way tiles and boxes. */
@@ -320,6 +322,7 @@ class Mover {
 
             if (
                 oneWay ||
+                this.isUnder(box, this.start) ||
                 y - height / 2 >= this.getReach(direction, column) - TOUCH ||
                 y + height / 2 <= top ||
                 this.liftedBy(box) ||
@@ -527,9 +530,8 @@ class Mover {
                 box !== support &&
                 !box.oneWay &&
                 bottom > Math.max(y, limit) &&
-                bottom <= this.result.y && // its head can be a bit inside, see pushes()
-                !(support && this.pushes(box, support)) &&
-                this.isAcross(box)
+                this.isUnder(box) &&
+                !(support && this.makesRoom(box, support))
             ) {
                 y = Math.min(bottom, from);
             }
@@ -539,11 +541,13 @@ class Mover {
     }
 
     /**
-     * If a box above this one makes room for it, as that one moves after it. On a slope that's only what stands on its
-     * head, so that anything else stops the climb. A lift pushes all of them, as one can be about to land on it. One
-     * that its head is already in didn't make room the last time.
+     * If a box above this one makes room for it, as that one can move and does so after it. On a slope that's only what
+     * stands on its head, so that anything else stops the climb. On a lift it's all of them, as one can be about to land
+     * on it. One that its head is already in didn't make room the last time.
      */
-    private pushes(box: ObstacleBox, support: ObstacleBox | "slope") {
+    private makesRoom(box: ObstacleBox, support: ObstacleBox | "slope") {
+        if (box.dy === undefined) return false;
+
         const head = this.start.y - this.halfHeight;
         const bottom = box.y + box.height / 2;
 
@@ -551,6 +555,25 @@ class Mover {
             ? Math.abs(bottom - head) <= TOUCH &&
                   this.isAcross(box, this.start.x)
             : bottom <= head + TOUCH;
+    }
+
+    /**
+     * If a box is above this one, and not beside it. When its head is already in the box, it's where it's less deep in
+     * it. So the box stops either its head or its side, and it can get out. Without a `dy`, the box can only have come
+     * from the side.
+     */
+    private isUnder(
+        box: ObstacleBox,
+        { x, y }: Pick<Box, "x" | "y"> = this.result,
+    ) {
+        const fromBelow = box.y + box.height / 2 - (y - this.halfHeight);
+        const fromSide = this.halfWidth + box.width / 2 - Math.abs(box.x - x);
+
+        return (
+            fromSide > TOUCH &&
+            (fromBelow <= TOUCH ||
+                (box.dy !== undefined && box.y < y && fromBelow < fromSide))
+        );
     }
 
     /** If a tile stops the head. The slopes that its floor leads up to don't. */

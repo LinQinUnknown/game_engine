@@ -963,7 +963,7 @@ Give the tiles of the tileset a custom property named `collision` in Tiled. Tile
 
 A tile mirrored in Tiled mirrors its slope too. A slope that's turned or upside down is solid.
 
-`moveBox()` returns the new position and what the box touched, and changes nothing itself. It doesn't pass through tiles at any speed. Pass crates, lifts or other characters in `boxes`. Move the lowest one first, and pass how far each one moved in its `dy`, so that a lift takes along what's stacked on it. With the same input it gives the same result in every browser, so it works in the `step()` of a `Timeline` or a `Rollback`. It's separate from the `collision` events: tiles don't send any.
+`moveBox()` returns the new position and what the box touched, and changes nothing itself. It doesn't pass through tiles at any speed. Pass crates, lifts or other characters in `boxes`. Move the lowest one first, and pass how far each one moved in its `dy` (0 if it didn't), so that a lift takes along what's stacked on it. A box without a `dy` counts as fixed, and nothing goes up into it. With the same input it gives the same result in every browser, so it works in the `step()` of a `Timeline` or a `Rollback`. It's separate from the `collision` events: tiles don't send any.
 
 Read a tile with `map.getTile()` and change it with `map.setTile()`, which shows in the next frame. The custom properties of tiles, layers and objects are in their `properties`. An object's x/y is its center, like for an element.
 
