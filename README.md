@@ -29,6 +29,7 @@ Try [Orbit Guard](examples/orbit_guard/orbit_guard.ts) in **Games & Showcases**.
 - [Removing elements](#removing-elements)
 - [Tweens](#tweens)
 - [Game loop](#game-loop)
+- [Scenes](#scenes)
 - [Collision detection](#collision-detection)
 - [Tilemaps](#tilemaps)
 - [Camera](#camera)
@@ -681,6 +682,76 @@ Both get an `open` event when they're connected, a `message` event for each mess
 - **Time:** a code works once, and only while the page that made it stays open.
 
 In Iron Clash, press **O** and invite a friend. They open the link and send you back the answer. The game puts the invite in the [link](examples/iron_clash/lobby.ts), and sends the choice of the fighters and the next rounds as [reliable messages](examples/iron_clash/session.ts). To try it with two windows on one computer, turn off a VPN first, as it can block the connection between them.
+
+## Scenes
+
+A scene is one screen of the game: a menu, a level, "game over". Extend `Game.Scene`, set the screen up in `enter()`, and go to it with `Game.setScene()`. What was added to the scene before is removed.
+
+```ts
+class Menu extends Game.Scene {
+    override enter() {
+        this.addElement(
+            new Game.Text({
+                x: 200,
+                y: 200,
+                text: "Press Space",
+                textAlign: "center",
+            }),
+        );
+        this.listen(window, "keydown", ({ code }) => {
+            if (code === "Space") Game.setScene(new Level(1));
+        });
+    }
+}
+
+class Level extends Game.Scene {
+    constructor(private readonly level: number) {
+        super();
+    }
+
+    override enter() {
+        const player = new Game.Circle({
+            x: 200,
+            y: 200,
+            radius: 10,
+            color: "seagreen",
+        });
+
+        this.addElement(player);
+        this.addToGameLoop((deltaTime) =>
+            player.addToPosition(50 * deltaTime, 0),
+        );
+        this.addToGameLoop(() => this.addElement(makeEnemy(this.level)), {
+            delay: 2,
+        });
+        this.addToGameLoop(() => Game.setScene(new Level(this.level + 1)), {
+            delay: 30, // The next level after 30 seconds.
+            interval: false,
+        });
+        this.listen(window, "keydown", ({ code }) => {
+            if (code === "KeyP") this.paused = !this.paused;
+            if (code === "Escape") Game.setScene(new Menu());
+        });
+    }
+}
+
+Game.setScene(new Menu());
+```
+
+A scene removes what was added through it:
+
+- `addElement()` adds elements to the canvas. They're destroyed when the scene ends, and their tweens stop.
+- `addToGameLoop()` takes the same options as `Game.addToGameLoop()`.
+- `listen()` listens to the window, the document, an HTML element, or an object of the engine such as `grid.events`.
+- `onExit()` calls a function when the scene ends. Use it for everything else: `this.onExit(() => message.clear())`.
+
+What you add with `Game.addElement()` or `Game.addToGameLoop()` stays when the scene changes, such as music or a score. A `Game.Timeout` or a `Game.Stopwatch` isn't part of a scene either, so clear it in `onExit()`.
+
+Set `scene.paused = true` to stop its callbacks, and the logic, tweens and `collision` events of its elements. They go on from the same point. The scene is still drawn and still listens, so a key can resume it. To resume with a gamepad, add a callback with `whilePaused: true`. Sounds, the camera and everything outside of the scene go on.
+
+When you change the scene in a callback, a tween, `logic()` or a collision, it happens at the end of that update. Anywhere else it happens right away. To start a level over, call `Game.setScene()` with a new one. After an `await` in `enter()`, check `this.active`: the player may have left the scene, and adding to it throws an error then.
+
+[Snake](examples/snake/main.ts) has a start, a pause and an end. In [Echo Woods](examples/echo_woods/scene.ts), each room is a scene.
 
 ## Collision detection
 
