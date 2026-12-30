@@ -145,7 +145,8 @@ export interface InitArgs extends CanvasArgs {
  * Calling it again replaces the previous game: its canvas are taken out of the page (and their elements are detached),
  * and a new canvas/collision detection is set up. The game loop callbacks, tweens and timing settings are kept,
  * but the new game starts with no elapsed frame time or partial logic step. The current scene is kept as well. Its
- * detached elements are destroyed when it ends, unless the game has added them somewhere else.
+ * detached elements are destroyed when it ends, unless the game has added them somewhere else. An error while the
+ * previous game is taken down is reported (with `reportError()`), and doesn't keep the new one from starting.
  *
  * @param args Initialization options.
  * @return Resolves once the game is ready. Rejects (keeping the previous game, if any) with an unknown `renderer`,
@@ -178,7 +179,9 @@ export async function init(args: InitArgs) {
     }
 
     if (INITIALIZED) {
-        teardown();
+        const cleanup = new Cleanup();
+        teardown(cleanup);
+        cleanup.report();
     }
 
     resetManualClock();
@@ -240,16 +243,16 @@ function prepareCanvas(options: CanvasArgs, backend: RendererBackend) {
 }
 
 /**
- * Undo what `init()` did, so it can be initialized again.
+ * Undo what `init()` did, so it can be initialized again. The game's own listeners and collision algorithm can fail.
  */
-function teardown() {
-    pointers?.destroy();
+function teardown(cleanup: Cleanup) {
+    cleanup.attempt(() => pointers?.destroy());
     pointers = undefined;
     detachGPUListener?.();
     detachGPUListener = undefined;
-    pauseLoop();
+    cleanup.attempt(pauseLoop);
     disableMouseMoveEvents();
-    _flushDestroyed();
+    cleanup.attempt(_flushDestroyed);
 
     CANVAS_CONTAINER.removeEventListener("click", clickEvents);
     CANVAS_CONTAINER.removeEventListener("mousedown", clickEvents);
@@ -259,7 +262,7 @@ function teardown() {
     for (const canvas of ALL_CANVAS) {
         for (const element of canvas.getAllChildren().slice()) {
             const scene = element._owner_scene;
-            canvas.removeChild(element);
+            cleanup.attempt(() => canvas.removeChild(element));
 
             // the scene goes on, so it still pauses them, and destroys them when it ends
             if (scene) {
@@ -278,14 +281,13 @@ function teardown() {
  * @internal
  */
 export function _reset() {
-    try {
-        _closeScene();
-    } finally {
-        resetState();
-    }
+    const cleanup = new Cleanup();
+    cleanup.attempt(_closeScene);
+    resetState(cleanup);
+    cleanup.finish();
 }
 
-function resetState() {
+function resetState(cleanup: Cleanup) {
     // no `pause` event for this
     EVENTS.removeAllEventListeners();
     stopWatchingInputs();
@@ -293,8 +295,8 @@ function resetState() {
     resetMotionQuery();
 
     if (INITIALIZED) {
-        teardown();
-        CollisionDetection.clear();
+        teardown(cleanup);
+        cleanup.attempt(CollisionDetection.clear);
         INITIALIZED = false;
     } else {
         pauseLoop();

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as Game from "./game";
+import { CheckAll } from "./collision-detection/collision_check_all";
 import { Container } from "./container";
 import { Rectangle } from "./rectangle";
 import { Tween } from "./tween";
@@ -395,6 +396,56 @@ describe("Starting and stopping the game loop", function () {
         // the detached element can be added to the new game
         Game.addElement(rect);
         expect(Game.getCanvas().getAllChildren()).toEqual([rect]);
+    });
+
+    test("init() again replaces a game that fails while it's taken down, and reports why", async function () {
+        const reportError = vi
+            .spyOn(window, "reportError")
+            .mockImplementation(() => {});
+        const collision = new CheckAll();
+        const makeRect = () =>
+            new Rectangle({ width: 1, height: 1, color: "red" });
+        const [destroyed, first, last] = [makeRect(), makeRect(), makeRect()];
+        await Game.init({
+            container: document.body,
+            width: 100,
+            height: 100,
+            collision,
+        });
+        const firstCanvas = Game.getCanvas();
+        Game.addElement([destroyed, first, last]);
+        destroyed.destroy();
+        const onPause = () => {
+            Game.removeEventListener("pause", onPause);
+            throw new Error("from the pause event");
+        };
+        Game.addEventListener("pause", onPause);
+        const names = new Map([
+            [destroyed, "destroyed"],
+            [first, "first"],
+        ]);
+        vi.spyOn(collision, "remove").mockImplementation((element) => {
+            const name = names.get(element as Rectangle);
+            if (name) throw new Error(`${name} not removed`);
+        });
+
+        await Game.init({ container: document.body, width: 50, height: 50 });
+
+        expect(reportError.mock.calls).toEqual([
+            [new Error("from the pause event")],
+            [new Error("destroyed not removed")],
+            [new Error("first not removed")],
+        ]);
+        expect(Game.getCanvas().width).toBe(50);
+        expect(document.querySelectorAll("#Game-canvasContainer")).toHaveLength(
+            1,
+        );
+        expect(firstCanvas.getAllChildren()).toHaveLength(0);
+        expect(Game.isGameLoopRunning()).toBe(true);
+        expect(driver.pending).toBe(1);
+
+        Game.addElement([first, last]);
+        expect(Game.getCanvas().getAllChildren()).toEqual([first, last]);
     });
 
     test("init() sets up the game once it resolves, not right away", async function () {

@@ -260,6 +260,47 @@ describe("@drk4/game-engine/testing", function () {
         expect(Object.keys(Preload.DATA)).toEqual([]);
     });
 
+    test("resetGame() leaves nothing either when the collision detection fails", async function () {
+        const reportError = vi
+            .spyOn(window, "reportError")
+            .mockImplementation(() => {});
+        restore.push(stubCanvasContext(), () => reportError.mockRestore());
+        const collision = new Game.CheckAll();
+        await Game.init({
+            container: document.body,
+            width: 100,
+            height: 100,
+            collision,
+            startPaused: true,
+        });
+        const element = new Rectangle({ width: 1, height: 1, color: "red" });
+        const logic = vi.fn();
+        const scene = new Game.Scene();
+        scene.exit = () => {
+            throw new Error("exit failed");
+        };
+        Game.setScene(scene);
+        Game.addElement(element);
+        Game.addToGameLoop(logic);
+        Game.setTimeScale(2);
+        collision.remove = () => {
+            throw new Error("not removed");
+        };
+        collision.clear = () => {
+            throw new Error("not cleared");
+        };
+
+        expect(() => resetGame()).toThrow("exit failed");
+        expect(reportError.mock.calls).toEqual([
+            [new Error("not removed")],
+            [new Error("not cleared")],
+        ]);
+        expect(document.querySelector("#Game-canvasContainer")).toBeNull();
+        expect(Game.getTimeScale()).toBe(1);
+        Game.step(1);
+        expect(logic).not.toHaveBeenCalled();
+    });
+
     test("resetGame() forgets how the focus moved, so a key of a test doesn't make a button of the next one reached with the keyboard", function () {
         const button = document.createElement("button");
         document.body.appendChild(button);

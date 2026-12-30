@@ -40,6 +40,7 @@ have, or uses a `Grid` or an `ElementGrid`, check the
 - An error while one element is destroyed no longer keeps the rest of its container from being destroyed. If a collision algorithm throws in `remove()`, the game finishes removing the other elements destroyed in the same update before reporting the error.
 - When a collision algorithm throws in `remove()`, `removeChild()` and `removeAllChildren()` of a container still take out all of the children. After `removeAllChildren()`, the others used to go on colliding without being drawn.
 - When an element of a list can't be added to a container, the container's size includes the ones added before it.
+- `Game.init()` replaces the previous game even when taking that down fails, and reports the error with `reportError()`. Before, the old game could stay on the page, frozen.
 - When your own collision algorithm throws an error in `add()`, the element is taken out of the canvas or the container again. If another `Game.init()` had taken it off the canvas, its scene still pauses and destroys it.
 - `Grid` rejects fractional coordinates and `NaN` before moving anything, and `isInGrid()` returns `false` for them. Placing an element again in an `ElementGrid` frees its old cell in that grid and stops a slide that was still running.
 - In 2048, blocks merge in pairs from the edge you're moving toward. A blocked move leaves the board alone, and the game ends as soon as there are no moves left.

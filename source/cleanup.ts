@@ -1,4 +1,4 @@
-/** Finish a group of cleanup operations even when one fails. Throw the first error and report the rest. */
+/** Finish a group of cleanup operations even when one fails. */
 export class Cleanup {
     private readonly errors: unknown[];
 
@@ -14,9 +14,17 @@ export class Cleanup {
         }
     }
 
+    /** Throw the first error and report the rest. */
     finish() {
         if (!this.errors.length) return;
-        for (const error of this.errors.slice(1)) {
+        const first = this.errors.shift();
+        this.report();
+        throw first;
+    }
+
+    /** Report the errors without throwing one, when there's more to do. */
+    report() {
+        for (const error of this.errors.splice(0)) {
             if (typeof reportError === "function") {
                 reportError(error);
             } else {
@@ -25,6 +33,5 @@ export class Cleanup {
                 });
             }
         }
-        throw this.errors[0];
     }
 }

@@ -209,6 +209,24 @@ test.each([
     );
 });
 
+test("a listener that fails at the end of a drag doesn't keep init() from replacing the game", async () => {
+    const reportError = vi
+        .spyOn(window, "reportError")
+        .mockImplementation(() => {});
+    const canvas = await start(true);
+    const error = new Error("no drag");
+    canvas.addEventListener("pointercancel", () => {
+        throw error;
+    });
+    fire("pointerdown", 7);
+
+    const next = await start();
+
+    expect(reportError).toHaveBeenCalledExactlyOnceWith(error);
+    expect(next).not.toBe(canvas);
+    expect(document.querySelectorAll("#Game-canvasContainer")).toHaveLength(1);
+});
+
 test("only visible children give a container a hit and release-only listeners can capture", async () => {
     const canvas = await start(true);
     const child = box(50);
