@@ -861,6 +861,48 @@ describe("slopes", () => {
         },
     );
 
+    // The floor ahead can be above the head of a low box. That isn't a ceiling.
+    test("a low, wide box climbs towards a tile that's above its head", () => {
+        const map = asciiMap(["......", "../###", "./####", "######"]);
+        const box = { x: 58, y: 68, width: 80, height: 4 };
+        const args = { map, layers: "ground", box, dy: 0.5, snap: 5 };
+        expect(moveBox({ ...args, dx: 4 })).toMatchObject({
+            x: 62,
+            y: 64,
+            right: false,
+            ground: "slope",
+        });
+    });
+
+    test.each([
+        ["low and wide", { x: 46, y: 44, width: 48, height: 12 }, 4, 40],
+        ["low and wide", { x: 40, y: 53, width: 80, height: 6 }, 4, 49],
+        ["small and fast", { x: 50, y: 42, width: 8, height: 8 }, 16, 28],
+    ])("a box that's %s climbs towards a platform, %o", (_, box, dx, y) => {
+        const map = asciiMap([".....", "./...", "#####"]);
+        for (const height of [4, 32]) {
+            const platform = { x: 80, y: 32 + height / 2, width: 32, height };
+            const boxes = [{ ...platform, dy: 0 }];
+            const args = { map, layers: "ground", box, dx, dy: 0.5, snap: 18 };
+            expect(moveBox({ ...args, boxes })).toMatchObject({
+                x: box.x + dx,
+                y,
+                right: false,
+            });
+        }
+    });
+
+    test("a low, wide box can jump on a slope that leads to a platform", () => {
+        const map = asciiMap([".....", "./...", "#####"]);
+        const box = { x: 46, y: 44, width: 48, height: 12 };
+        const platform = { x: 80, y: 34, width: 32, height: 4 };
+        const args = { map, layers: "ground", box, dx: 0, dy: -6 };
+        expect(moveBox({ ...args, boxes: [platform] })).toMatchObject({
+            y: 38,
+            top: false,
+        });
+    });
+
     test("walks up two steep slopes in a row", () => {
         const map = asciiMap([
             "........",

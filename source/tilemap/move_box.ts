@@ -62,6 +62,7 @@ export interface MoveBoxResult {
 }
 
 const TOUCH = 1 / 1024; // how close two edges are to count as touching, as positions aren't exact
+const FULL: TileSlope = { left: 1, right: 1 }; // the top of a solid tile
 
 /**
  * Move a box through the tiles of a map, and get where it ends and what stopped it. It goes up with the lift that it
@@ -383,12 +384,11 @@ class Mover {
         for (const box of this.boxes) {
             const { x, y, width, height, oneWay } = box;
             let side = x - (direction * width) / 2;
-            const column = Math.floor((side + direction * TOUCH) / tileWidth);
 
             if (
                 oneWay ||
                 this.isUnder(box, this.start) ||
-                y - height / 2 >= this.getReach(direction, column) - TOUCH ||
+                this.isFloorAhead(box, direction) ||
                 y + height / 2 <= top ||
                 this.liftedBy(box) ||
                 direction * (x - from) + width / 2 <= TOUCH // it's behind
@@ -448,6 +448,21 @@ class Mover {
         }
 
         return y;
+    }
+
+    /** If the floor leads up to the top of a box, so that it's neither a wall nor a ceiling. */
+    private isFloorAhead(box: ObstacleBox, direction: 1 | -1, bottom?: number) {
+        const near = this.getNearColumn(box, direction);
+        const reach = this.getReach(direction, near, bottom);
+
+        return box.y - box.height / 2 >= reach - TOUCH;
+    }
+
+    /** The column of the side of a box that this one gets to first in a direction. */
+    private getNearColumn(box: ObstacleBox, direction: 1 | -1) {
+        const side = box.x - (direction * box.width) / 2;
+
+        return Math.floor((side + direction * TOUCH) / this.map.tileWidth);
     }
 
     moveY(to: number) {
@@ -606,6 +621,11 @@ class Mover {
                 bottom > Math.max(y, limit) &&
                 !this.liftedBy(box) &&
                 this.isUnder(box) &&
+                !this.isFloorAhead(
+                    box,
+                    box.x > this.result.x ? 1 : -1,
+                    floor,
+                ) &&
                 !(support && this.makesRoom(box, support))
             ) {
                 y = Math.min(bottom, from);
@@ -651,10 +671,11 @@ class Mover {
         );
     }
 
-    /** If a tile stops the head. The slopes that its floor leads up to don't. */
+    /** If a tile stops the head. The ones that its floor leads up to don't. */
     private isCeiling(column: number, line: number, floor: number) {
-        if (this.isSolid(column, line)) return true;
-        const slope = this.getSlope(column, line);
+        const slope = this.isSolid(column, line)
+            ? FULL
+            : this.getSlope(column, line);
         if (!slope) return false;
 
         const { tileWidth, tileHeight } = this.map;
@@ -664,7 +685,7 @@ class Mover {
             return this.getSurface(slope, line) < floor - TOUCH;
         }
 
-        // A wide box's front corner can overlap the next ramp when the floor leads up to its near edge.
+        // A wide box's front corner can overlap the next tile when the floor leads up to its near edge.
         const direction = column > middle ? 1 : -1;
         const near = direction > 0 ? slope.left : slope.right;
         return (
