@@ -225,6 +225,14 @@ describe("changing the scene", () => {
         expect(loop).toHaveBeenCalledTimes(1);
     });
 
+    test("to one that doesn't exist leaves it", () => {
+        const levels = [new Test()];
+        setScene(levels[0]);
+        setScene(levels[1]); // the compiler allows it
+        expect(getScene()).toBeNull();
+        expect(levels[0].left).toBe(1);
+    });
+
     test("from a click on an element, a tween and a collision", () => {
         const end = () =>
             setScene(new Test((scene) => scene.addElement(box())));

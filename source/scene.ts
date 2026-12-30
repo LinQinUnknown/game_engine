@@ -224,7 +224,8 @@ export class Scene {
  * others are reported with `reportError()`.
  */
 export function setScene(scene: Scene | null) {
-    next = closing ? null : scene;
+    // `levels[index + 1]` can be undefined, and that means here that there's no change.
+    next = closing ? null : (scene ?? null);
 
     if (closing || !deferred) {
         // what's destroyed on the way isn't drawn with the next scene
