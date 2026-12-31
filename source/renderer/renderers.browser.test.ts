@@ -921,6 +921,34 @@ describe("a Text's box (its collisions and mouse events)", function () {
         return { box, drawn, where };
     }
 
+    test.each([
+        ["Play Play", "Play"],
+        ["你好你好", "你好"],
+    ])(
+        "wrapping %s draws and measures the same as an explicit break",
+        async (text, word) => {
+            const args = {
+                x: 20,
+                y: 10,
+                fontSize: 24,
+                fontFamily: "monospace",
+            };
+            const maxWidth = new Game.Text({ ...args, text: word }).width;
+            for (const renderer of ["2d", "webgpu"] as const) {
+                const wrapped = await drawText(
+                    renderer,
+                    () => new Game.Text({ ...args, text, maxWidth }),
+                );
+                const explicit = await drawText(
+                    renderer,
+                    () => new Game.Text({ ...args, text: word + "\n" + word }),
+                );
+                expect(wrapped.box, wrapped.where).toEqual(explicit.box);
+                expect(wrapped.drawn, wrapped.where).toEqual(explicit.drawn);
+            }
+        },
+    );
+
     const cases: [string, Partial<Game.TextArgs>][] = [
         ["the defaults (start, top)", {}],
         ["center, middle", { textAlign: "center", textBaseline: "middle" }],

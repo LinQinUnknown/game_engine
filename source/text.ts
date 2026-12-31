@@ -1,3 +1,4 @@
+/// <reference lib="es2022.intl" />
 import { Element, ElementArgs } from "./element.js";
 import * as Utilities from "@drk4/utilities";
 import type { Renderer } from "./renderer/renderer.js";
@@ -24,6 +25,55 @@ function measureContext() {
     return ctx;
 }
 
+let words: Intl.Segmenter | undefined;
+let graphemes: Intl.Segmenter | undefined;
+
+/** Wrap one explicit line. Measure whole candidates so that kerning is taken into account. */
+function wrapLine(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    maxWidth: number,
+) {
+    const fits = (line: string) => ctx.measureText(line).width <= maxWidth;
+    if (fits(text)) return [text];
+
+    words ??= new Intl.Segmenter(undefined, { granularity: "word" });
+    const lines: string[] = [];
+    let line = "";
+    let gap = "";
+    for (const { segment } of words.segment(text)) {
+        // Spaces between words stay on the line only if the next word also fits.
+        if (!segment.trim()) {
+            gap += segment;
+            continue;
+        }
+        const candidate = line + gap + segment;
+        gap = "";
+        if (fits(candidate)) {
+            line = candidate;
+            continue;
+        }
+        if (line) lines.push(line);
+        line = segment;
+        if (fits(line)) continue;
+
+        // Keep even an over-wide grapheme (e.g. a joined emoji) in one piece.
+        graphemes ??= new Intl.Segmenter(undefined, {
+            granularity: "grapheme",
+        });
+        line = "";
+        for (const part of graphemes.segment(segment)) {
+            if (line && !fits(line + part.segment)) {
+                lines.push(line);
+                line = "";
+            }
+            line += part.segment;
+        }
+    }
+    lines.push(line);
+    return lines;
+}
+
 // where the top of the font is, from each baseline, as a part of the font's size (for the browsers whose
 // `measureText()` doesn't give the font's height)
 const FONT_TOP: Record<CanvasTextBaseline, number> = {
@@ -37,6 +87,8 @@ const FONT_TOP: Record<CanvasTextBaseline, number> = {
 
 export interface TextArgs extends ElementArgs {
     text?: string;
+    /** Wrap at this width in local pixels. Omit it to break only at newlines. */
+    maxWidth?: number;
     fontFamily?: string;
     fontSize?: number;
     timeout?: number;
@@ -80,6 +132,7 @@ export class Text extends Element {
     strokeWidth?: number;
 
     protected _text = "";
+    private _max_width?: number;
     protected _font_family = "monospace";
     protected _font_size = 20;
     protected _font = "20px monospace"; // fontFamily + fontSize
@@ -132,6 +185,7 @@ export class Text extends Element {
         this._font = args.fontSize + "px " + args.fontFamily;
         this._text_baseline = args.textBaseline;
         this._text_align = args.textAlign;
+        this._max_width = args.maxWidth;
         this.text = args.text;
 
         this.color = args.color;
@@ -234,7 +288,15 @@ export class Text extends Element {
      */
     set text(value: string) {
         this._text = value;
-        this._lines = this._text.split("\n");
+        this._measure();
+    }
+
+    get maxWidth() {
+        return this._max_width;
+    }
+
+    set maxWidth(value: number | undefined) {
+        this._max_width = value;
         this._measure();
     }
 
@@ -245,7 +307,6 @@ export class Text extends Element {
     protected _measure() {
         const ctx = measureContext();
         const size = this._font_size;
-        const lines = this._lines;
         let widest = 0;
         let overhang = 0;
         let inkTop = Infinity;
@@ -256,6 +317,16 @@ export class Text extends Element {
         ctx.textBaseline = this._text_baseline;
         // Measure from the left of each line. Its overhang stays the same when alignment or page direction changes.
         ctx.textAlign = "left";
+
+        const maxWidth = this._max_width;
+        const paragraphs = this._text.split("\n");
+        const lines =
+            maxWidth !== undefined &&
+            maxWidth > 0 &&
+            typeof Intl.Segmenter === "function"
+                ? paragraphs.flatMap((line) => wrapLine(ctx, line, maxWidth))
+                : paragraphs;
+        this._lines = lines;
 
         for (let i = 0; i < lines.length; i++) {
             metrics = ctx.measureText(lines[i]);
@@ -362,6 +433,7 @@ export class Text extends Element {
             x: this.x,
             y: this.y,
             text: this._text,
+            maxWidth: this._max_width,
             fontFamily: this._font_family,
             fontSize: this._font_size,
             timeout: this._timeout,
