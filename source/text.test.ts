@@ -67,15 +67,53 @@ describe("Text", function () {
         expect(box(text)).toEqual([100, 50, 230, 70]);
     });
 
+    test("measures lines set by subclasses when wrapping is off", function () {
+        class Label extends Text {
+            protected override _measure() {
+                this._lines = this.text.split("|");
+                super._measure();
+            }
+        }
+
+        const text = new Label({ text: "Next|round" });
+        expect([text.width, text.height]).toEqual([50, 40]);
+
+        text.text = "Press|Start|now";
+        text.fontSize = 24;
+        expect([text.width, text.height]).toEqual([50, 72]);
+    });
+
+    test("uses explicit breaks without Intl.Segmenter", function () {
+        vi.stubGlobal(
+            "Intl",
+            Object.create(Intl, { Segmenter: { value: undefined } }),
+        );
+        try {
+            const text = new Text({ text: "go home\nnow", maxWidth: 40 });
+            expect([text.width, text.height]).toEqual([70, 40]);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     test.each([
         ["你好世界", 30, ["你好", "世界"]],
+        ["Play now!", 80, ["Play", "now!"]],
+        ["Try (now)", 50, ["Try", "(now)"]],
+        ['Say "yes"', 50, ["Say", '"yes"']],
+        ["Say “go!”", 50, ["Say", "“go!”"]],
+        ["你好，世界！", 50, ["你好，", "世界！"]],
+        ["你好，世界！", 20, ["你", "好，", "世", "界！"]],
+        ["Buy 10\u00a0kg", 60, ["Buy", "10\u00a0kg"]],
+        ["Pay 10\u202f€", 70, ["Pay", "10\u202f€"]],
+        ["Get 1\u00a0234\u00a0kg", 90, ["Get", "1\u00a0234\u00a0kg"]],
         ["日本語日本語", 40, ["日本語", "日本語"]],
         ["abcdefgh", 30, ["abc", "def", "gh"]],
         ["a\u0301b", 10, ["a\u0301", "b"]],
         ["👩‍🚀!", 10, ["👩‍🚀", "!"]],
         ["a\n\nb\n", 10, ["a", "", "b", ""]],
     ] as const)(
-        "wraps %s without breaking a grapheme",
+        "wraps %s at %i pixels while preserving graphemes",
         (value, maxWidth, expected) => {
             class Label extends Text {
                 lines() {

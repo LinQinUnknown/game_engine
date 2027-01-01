@@ -28,6 +28,49 @@ function measureContext() {
 let words: Intl.Segmenter | undefined;
 let graphemes: Intl.Segmenter | undefined;
 
+// Nonbreaking spaces, nonbreaking hyphen, word joiner and zero-width no-break space.
+const NO_BREAK = /[\u00a0\u2007\u2011\u202f\u2060\ufeff]/u;
+const OPENING = /[\p{Open_Punctuation}\p{Initial_Punctuation}¡¿]$/u;
+const CLOSING =
+    /^[\p{Close_Punctuation}\p{Final_Punctuation}\p{Terminal_Punctuation}…%％]/u;
+
+/**
+ * Keep punctuation and joined words together. When splitting an over-wide word into graphemes,
+ * keep a group like "好，" together only if the group fits on a line.
+ */
+function* lineParts(segments: Intl.Segments, fits?: (text: string) => boolean) {
+    let word = "";
+    let gap = "";
+    let joinNext = false;
+    for (const { segment } of segments) {
+        const glue = NO_BREAK.test(segment[0]);
+        const space = !glue && !segment.trim();
+        const quote = segment === '"' || segment === "'";
+        const joinPrevious = glue || quote || CLOSING.test(segment);
+        if (
+            word &&
+            (space ||
+                (!joinNext && !joinPrevious) ||
+                (fits && !fits(word + segment)))
+        ) {
+            yield { gap, word };
+            gap = "";
+            word = "";
+        }
+        if (space) {
+            gap += segment;
+        } else {
+            // A straight quote opens after whitespace and closes after a word.
+            joinNext =
+                NO_BREAK.test(segment[segment.length - 1]) ||
+                OPENING.test(segment) ||
+                (quote && !word);
+            word += segment;
+        }
+    }
+    if (word) yield { gap, word };
+}
+
 /** Wrap one explicit line. Measure whole candidates so that kerning is taken into account. */
 function wrapLine(
     ctx: CanvasRenderingContext2D,
@@ -40,21 +83,14 @@ function wrapLine(
     words ??= new Intl.Segmenter(undefined, { granularity: "word" });
     const lines: string[] = [];
     let line = "";
-    let gap = "";
-    for (const { segment } of words.segment(text)) {
-        // Spaces between words stay on the line only if the next word also fits.
-        if (!segment.trim()) {
-            gap += segment;
-            continue;
-        }
-        const candidate = line + gap + segment;
-        gap = "";
+    for (const { gap, word } of lineParts(words.segment(text))) {
+        const candidate = line + gap + word;
         if (fits(candidate)) {
             line = candidate;
             continue;
         }
         if (line) lines.push(line);
-        line = segment;
+        line = word;
         if (fits(line)) continue;
 
         // Keep even an over-wide grapheme (e.g. a joined emoji) in one piece.
@@ -62,12 +98,12 @@ function wrapLine(
             granularity: "grapheme",
         });
         line = "";
-        for (const part of graphemes.segment(segment)) {
-            if (line && !fits(line + part.segment)) {
+        for (const { word: part } of lineParts(graphemes.segment(word), fits)) {
+            if (line && !fits(line + part)) {
                 lines.push(line);
                 line = "";
             }
-            line += part.segment;
+            line += part;
         }
     }
     lines.push(line);
@@ -288,7 +324,7 @@ export class Text extends Element {
      */
     set text(value: string) {
         this._text = value;
-        this._measure();
+        this._reflow();
     }
 
     get maxWidth() {
@@ -297,6 +333,26 @@ export class Text extends Element {
 
     set maxWidth(value: number | undefined) {
         this._max_width = value;
+        this._reflow();
+    }
+
+    // Prepare the lines before calling _measure(), so subclasses can still supply their own.
+    private _reflow() {
+        const maxWidth = this._max_width;
+        const paragraphs = this._text.split("\n");
+        if (
+            maxWidth !== undefined &&
+            maxWidth > 0 &&
+            typeof Intl.Segmenter === "function"
+        ) {
+            const ctx = measureContext();
+            ctx.font = this._font;
+            this._lines = paragraphs.flatMap((line) =>
+                wrapLine(ctx, line, maxWidth),
+            );
+        } else {
+            this._lines = paragraphs;
+        }
         this._measure();
     }
 
@@ -307,6 +363,7 @@ export class Text extends Element {
     protected _measure() {
         const ctx = measureContext();
         const size = this._font_size;
+        const lines = this._lines;
         let widest = 0;
         let overhang = 0;
         let inkTop = Infinity;
@@ -317,16 +374,6 @@ export class Text extends Element {
         ctx.textBaseline = this._text_baseline;
         // Measure from the left of each line. Its overhang stays the same when alignment or page direction changes.
         ctx.textAlign = "left";
-
-        const maxWidth = this._max_width;
-        const paragraphs = this._text.split("\n");
-        const lines =
-            maxWidth !== undefined &&
-            maxWidth > 0 &&
-            typeof Intl.Segmenter === "function"
-                ? paragraphs.flatMap((line) => wrapLine(ctx, line, maxWidth))
-                : paragraphs;
-        this._lines = lines;
 
         for (let i = 0; i < lines.length; i++) {
             metrics = ctx.measureText(lines[i]);
@@ -398,8 +445,7 @@ export class Text extends Element {
      */
     set fontFamily(font: string) {
         this._font_family = font;
-        this._font = this._font_size + "px " + font;
-        this._measure();
+        this._updateFont();
     }
 
     /**
@@ -414,8 +460,16 @@ export class Text extends Element {
      */
     set fontSize(size: number) {
         this._font_size = size;
-        this._font = size + "px " + this._font_family;
-        this._measure();
+        this._updateFont();
+    }
+
+    private _updateFont() {
+        this._font = this._font_size + "px " + this._font_family;
+        if (this._max_width !== undefined && this._max_width > 0) {
+            this._reflow();
+        } else {
+            this._measure();
+        }
     }
 
     /**
